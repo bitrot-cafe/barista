@@ -214,6 +214,27 @@ test('store: per-user entries, and deleting everything about a user', async () =
   assert.throws(() => a.user('me'), /isn't a user ID/);
 });
 
+test('store: listUsers reads one key from every user, in this guild only, never bot-wide or other plugins', async () => {
+  const U1 = '1234567890123456781';
+  const U2 = '1234567890123456782';
+  const a = createStore('plugin-lu');
+  await a.guild(GUILD).user(U2).set('r:k:000160', 400);
+  await a.guild(GUILD).user(U1).set('r:k:000160', 415);
+  await a.guild(GUILD).user(U1).set('r:k:000161', 300);
+  await a.guild(GUILD).user(U1).set('other', 1);
+  await a.guild(GUILD).set('r:k:000160', 'guild-wide, no user');
+  await a.guild(OTHER).user(U1).set('r:k:000160', 1);
+  await a.user(U1).set('r:k:000160', 2);
+  await createStore('plugin-lu2').guild(GUILD).user(U1).set('r:k:000160', 3);
+  assert.deepEqual(await a.guild(GUILD).listUsers('r:k:'), [
+    { userId: U1, key: 'r:k:000160', value: 415 },
+    { userId: U2, key: 'r:k:000160', value: 400 },
+    { userId: U1, key: 'r:k:000161', value: 300 },
+  ]);
+  assert.deepEqual(await a.listUsers('r:'), [{ userId: U1, key: 'r:k:000160', value: 2 }], 'bot-wide user entries');
+  await assert.rejects(a.guild(GUILD).user(U1).listUsers(), /already narrowed to one user/);
+});
+
 test('audit log: written, read newest first, per guild; a failed write never throws', async () => {
   const { audit, recentAudit } = await import('../../src/audit.js');
   await audit('admin', { action: 'setting.set', actor: { id: '1', username: 'yalc' }, target: 'core.status', details: { value: 'hi' } });

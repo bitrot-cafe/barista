@@ -7,6 +7,8 @@
  * never NULL: NULLs aren't equal in a primary key or ON CONFLICT on either backend.
  */
 
+import type { ColumnType } from 'kysely';
+
 export const NONE = '';
 
 export type SettingsTable = {
@@ -69,13 +71,27 @@ export type GuildsTable = {
  */
 export type TimersTable = {
   key: string;
+  /** 'cooldown' or 'job'. */
   kind: string;
-  /** "core", or the plugin's path (cooldowns: the command's origin). */
+  /**
+   * Whose it is. Cooldowns: "core" or the plugin's **path** (the command's origin). Jobs: the plugin's **id**
+   * (they follow `!root plugins id`, like its store). Read it with `kind`.
+   */
   owner: string;
   guild_id: string;
   due_at: string;
   /** JSON object. */
   payload: string;
+  /** Jobs (0005): the handler's name. */
+  name: ColumnType<string, string | undefined, string>;
+  /** Jobs: '' (once), `every:<ms>` or `cron:<expression>`. */
+  repeat: ColumnType<string, string | undefined, string>;
+  /** Jobs: JSON { maxLate (null: no limit), ifInterrupted, timezone? }. */
+  options: ColumnType<string, string | undefined, string>;
+  /** Jobs: when the current run started (null: not running). Set at startup: that run was cut off. */
+  running_at: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Jobs: runs started and not finished (reset when one finishes): interrupted runs. */
+  attempts: ColumnType<number, number | undefined, number>;
 };
 
 /**

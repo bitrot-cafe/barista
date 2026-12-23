@@ -344,6 +344,103 @@ export type Plugin = {
    * The grace is a courtesy, not a guarantee (a crash or reboot cuts work off): stay safe when interrupted.
    */
   stop?: () => void | Promise<void>;
+  /**
+   * Scheduled job handlers, by name: what runs when a job scheduled with `bot.jobs.schedule(name, …)` is due.
+   * Handlers are code, so they're declared here, like commands; the jobs themselves are stored and survive
+   * restarts, updates and stops. Jobs run once the plugin's setup has run.
+   */
+  jobs?: Record<string, JobHandler>;
+};
+
+/**
+ * Runs a due job, as the plugin (a soft stop waits for it). A throw is logged and not retried: a one-shot is
+ * gone, a repeating job carries on at its next time. Write it so that running twice is harmless when the job
+ * is `ifInterrupted: 'rerun'`. There's no caller: no menus or replies, post with `client`.
+ */
+export type JobHandler = (job: Job, context: { client: Client }) => Promise<void>;
+
+/** A due job, as its handler sees it. */
+export type Job = {
+  key: string;
+  name: string;
+  payload: Json;
+  guildId: string | null;
+  /** When it was meant to run. */
+  dueAt: Date;
+  /** How late it started, in ms (large after downtime or while the plugin was stopped). */
+  late: number;
+  /** This run's signal: aborted when the plugin's time is up; never fires after the handler returns. */
+  signal: AbortSignal;
+  /** A repeating job's interval (ms) or cron expression. */
+  every?: number;
+  cron?: string;
+};
+
+/**
+ * When a job runs, and what happens when it's late or cut off. Exactly one of `at`, `in`, `every`, `cron`.
+ * `maxLate` and `ifInterrupted` are required: every job says what being late and being cut off mean for it.
+ */
+export type JobOptions = {
+  /** Once, at this time (a Date or ms timestamp). Sooner than 5 s from now is raised to 5 s. */
+  at?: Date | number;
+  /** Once, this many ms from now (at least 5 s: shorter waits don't need to survive a restart; use a timer). */
+  in?: number;
+  /** Repeating, every this many ms (at least 60 s), counted from the scheduled time (no drift). */
+  every?: number;
+  /** Repeating, on a five-field cron expression (`0 20 * * *`: every day at 20:00), read in `timezone`. */
+  cron?: string;
+  /** For `cron`: an IANA zone (`Europe/Berlin`). Unset: the guild's `core.timezone`, else the bot-wide one (UTC). */
+  timezone?: string;
+  /**
+   * How late (ms) a run may still start; later, it's skipped (a one-shot is deleted, a repeating job moves on).
+   * Lateness has any cause: downtime, the plugin stopped, a queue. Under 1 s doesn't count (timers are rarely
+   * exact). `0`: never late; `3_600_000`: within the hour; `Infinity`: however late (the handler sees `job.late`).
+   */
+  maxLate: number;
+  /**
+   * A run cut off by a crash, a kill, a stop or a shutdown: run it again (`rerun`: at the next start, still due
+   * at its old time), or treat it as done (`skip`). After 3 runs cut off by crashes, the core gives up on the
+   * job (kept, `gaveUp` in `get`, shown in `!admin jobs`).
+   */
+  ifInterrupted: 'rerun' | 'skip';
+  /** JSON, up to 16 KB. */
+  payload?: Json;
+  /** The guild it's about: its time zone, and (with guild rules) skipped where the plugin is off. */
+  guildId?: string | null;
+  /** Unique within the plugin (up to 100 characters): scheduling under an existing key replaces that job. Default: a random one. */
+  key?: string;
+};
+
+/** A stored job, as `get` and `list` return it. */
+export type JobInfo = {
+  key: string;
+  name: string;
+  /** The next run. */
+  dueAt: Date;
+  payload: Json;
+  guildId: string | null;
+  maxLate: number;
+  ifInterrupted: 'rerun' | 'skip';
+  /** Cut off by 3 crashes: kept, never run again. Cancel it or schedule it anew under its key. */
+  gaveUp: boolean;
+  timezone?: string;
+  every?: number;
+  cron?: string;
+};
+
+/**
+ * This plugin's scheduled jobs. A repeating job is one stored job with one next time: however long the bot or
+ * the plugin was down, it runs at most once for the gap (subject to `maxLate`), then at its next slot. At most
+ * 4 of a plugin's jobs run at once; the rest wait in due order. At most 10,000 jobs per plugin.
+ */
+export type Jobs = {
+  /** Store a job for the handler `name`; returns its key. Throws on a bad option or an unknown name. */
+  schedule(name: string, options: JobOptions): Promise<string>;
+  /** Remove a job. Whether it existed. A handler may cancel its own repeating job to stop it. */
+  cancel(key: string): Promise<boolean>;
+  get(key: string): Promise<JobInfo | null>;
+  /** This plugin's jobs, soonest first; only keys starting with `prefix`, if given. */
+  list(prefix?: string): Promise<JobInfo[]>;
 };
 
 /** A plugin's declared settings. Read on use, so chat changes apply immediately. */
@@ -387,6 +484,8 @@ export type BotAPI = {
   store: Store;
   /** Logger labelled as this plugin in the log channel. */
   log: Logger;
+  /** Scheduled jobs: stored, so they survive restarts (see Jobs, and `jobs` on Plugin). */
+  jobs: Jobs;
   /**
    * "Out of time, drop it." Aborted when the plugin's time is up: at shutdown (before `stop` runs), at the
    * end of a soft stop's grace (after `stop` finished, or 30 s), at once on a forced stop, or when its load

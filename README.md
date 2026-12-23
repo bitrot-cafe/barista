@@ -270,7 +270,7 @@ A plugin is a folder with a `package.json` that has a `"bitbot"` object, and an 
 - `title`: display name (default: the id). `roles`: bot roles its commands use, so permissions.yaml can
   be checked for typos. `cooldown`: the default for its commands.
 - `config`: its settings, `{ key: { type, description, default?, required?, secret?, pattern?,
-  perGuild?, restart?, rootOnly? } }` (types: string, number, boolean, id, url; a description is one line,
+  perGuild?, restart?, rootOnly? } }` (types: string, number, boolean, id, url, timezone; a description is one line,
   at most 300 characters). They become `!admin config <id>`. Plugins don't read environment variables, so
   there's no `env`. Mark tokens and passwords `secret: true`: they're only ever read from the plugin's
   config file, never stored in the database or shown. `required: true`: the plugin doesn't load without a
@@ -362,6 +362,49 @@ export default plugin;
     pressed again.
   - Anything else with reactions (reaction roles, a poll): `bot.onReactions(message, press)` and
     `bot.sameEmoji`.
+- **Scheduled jobs:** work that has to happen later, and still happen after a restart (a reminder, a
+  nightly draw). Handlers are code, declared like commands; jobs are data, stored by the bot:
+  ```ts
+  const plugin: PluginFactory = (bot) => ({
+    commands: [remind],
+    jobs: {
+      remind: async (job, { client }) => {
+        const { channelId, text } = job.payload as { channelId: string; text: string };
+        await client.channels.send(channelId, `Reminder: ${text}`);
+      },
+    },
+  });
+  // In a command:
+  await bot.jobs.schedule('remind', {
+    in: 3 * 86_400_000,
+    payload: { channelId: ctx.channelId, text },
+    maxLate: 3_600_000, // still worth sending within the hour; later, it's skipped
+    ifInterrupted: 'rerun', // cut off by a crash: run it again at the next start
+  });
+  ```
+  - When: exactly one of `at` (a time), `in` (ms, at least 5 s; shorter waits don't need to survive a
+    restart, use a timer), `every` (ms, at least 60 s) or `cron` (`0 20 * * *`, read in `timezone`, else the
+    guild's `core.timezone`, else the bot-wide one, UTC by default).
+  - `maxLate` and `ifInterrupted` are required: every job says what being late (`0`: never; `Infinity`:
+    however late, `job.late` says how late; under 1 s doesn't count) and being cut off by a crash, a stop or
+    a shutdown (`rerun` or `skip`) mean for it. After 3 runs cut off by crashes the bot gives up on a job
+    (kept, `gaveUp` in `get`, shown in `!admin jobs`). A handler that throws is logged and not retried.
+  - Schedule from `setup` or a command, not in the factory (handlers aren't attached yet). Scheduling under
+    an existing key replaces the job and restarts its clock, so a daily job scheduled in `setup` on every
+    start would keep moving. Check first, or use `cron`:
+    ```ts
+    setup: async () => {
+      const daily = await bot.jobs.get('daily');
+      if (!daily || daily.gaveUp)
+        await bot.jobs.schedule('draw', { key: 'daily', cron: '0 20 * * *', maxLate: 3_600_000, ifInterrupted: 'skip' });
+    },
+    ```
+  - A repeating job runs at most once for any gap (downtime, the plugin stopped), then at its next slot.
+  - `key` (unique in the plugin) replaces an existing job; `bot.jobs.cancel(key)`, `get(key)`, `list(prefix)`.
+    `guildId` names the guild a job is about. `payload` is JSON, up to 16 KB.
+  - At most 4 of a plugin's jobs run at once (the rest wait, in due order), and a plugin has at most 10,000.
+    Jobs run as the plugin: a soft stop waits for them, and a stopped plugin's jobs wait for it. They're
+    stored under its id. `!admin jobs` lists them (never their payloads).
 - **Typed options:** declare `options` on a command and the bot parses and checks the input before `run`,
   so the command gets values, not words. Declare it with `bot.command({...})` and TypeScript knows the
   types of `ctx.options`:
@@ -409,6 +452,8 @@ export default plugin;
   you post.
 - **Storage:** `bot.store` (`get`, `set`, `delete`, `list(prefix)`) is a private key/value store (JSON
   values), backed by the bot's database. `bot.store.guild(guildId)` and `.user(userId)` narrow it.
+  `listUsers(prefix)` reads a key from every user at once (for a leaderboard): `bot.store.guild(g).listUsers('score:')`
+  returns `{ userId, key, value }` for each user's entries in that guild.
 - **Dependencies:** list them in `package.json` and commit a `package-lock.json` (npm 7+). Installing
   replaces the folder's `node_modules`, including one you made yourself in `local/`.
 - **Command names must be unique** across everything the bot loads (see the guardrails above).
@@ -418,7 +463,7 @@ export default plugin;
 ### Plugin API versions
 
 The plugin API (the `bot` object and the plugin format) is versioned with the bot itself: its version is
-the bot's `major.minor`, currently **0.7** (`src/version.ts` reads it from `package.json`). From 1.0 on,
+the bot's `major.minor`, currently **0.8** (`src/version.ts` reads it from `package.json`). From 1.0 on,
 a minor release only adds to the API and a new major may break plugins. **While the bot is on 0.x,
 anything can change in any minor release**: plugins are best effort and may need updating. 0.4 changed
 the plugin format (metadata moved into package.json), so 0.3 plugins don't load until updated. 0.5
@@ -426,12 +471,13 @@ replaced `bot.limits` with `bot.resolveLimit`, and took the bot-set `origin` and
 `Command`. 0.6 gave commands a context (`run(ctx)` instead of `run(message, args, rest, ctx)`), reduced
 `setup`'s argument to `{ client }`, added `bot.signal`, and made the `fluxer` range required; 0.6.1 added
 typed options (`options`, `ctx.options`, `bot.command`). 0.7 added menus (`ctx.menu` and the one-step
-versions, `bot.onReactions`, `bot.sameEmoji`) and made `ctx.signal` belong to its run.
+versions, `bot.onReactions`, `bot.sameEmoji`) and made `ctx.signal` belong to its run. 0.8 added scheduled jobs (`jobs` on a plugin, `bot.jobs`), `store.listUsers` and the
+`timezone` setting type.
 
 **fluxer.js is a second version, declared separately.** The bot's version covers what the bot owns: the
 context's fields and functions, `bot.*`, the package.json fields, settings and storage. The objects plugins
 get from fluxer.js (`ctx.user`, `ctx.guild()`, the message `reply` returns, `bot.fluxer` itself) follow
-fluxer.js's own versions. So a plugin declares both: `"api": "0.7"` and `"fluxer": "3"`, a semver range
+fluxer.js's own versions. So a plugin declares both: `"api": "0.8"` and `"fluxer": "3"`, a semver range
 (`"3"`, `"3 || 4"`, `">=3.4 <5"`) matched against the fluxer.js the bot runs (`!about` shows it).
 
 When the bot moves to a new fluxer.js major, that's a bot **minor** release: plugins whose range doesn't

@@ -127,7 +127,7 @@ export type FileValues = { values: Map<string, SettingValue>; problems: string[]
 
 /** What a type accepts, for error messages that can't quote the value. */
 const expected = (def: SettingDef) =>
-  `isn't a valid ${def.type === 'id' ? 'ID' : def.type === 'url' ? 'http(s) URL' : def.type}${def.pattern ? ` matching ${def.pattern}` : ''}`;
+  `isn't a valid ${def.type === 'id' ? 'ID' : def.type === 'url' ? 'http(s) URL' : def.type === 'timezone' ? 'time zone' : def.type}${def.pattern ? ` matching ${def.pattern}` : ''}`;
 
 /**
  * Read the plugin's file. Missing, empty or all comments: no values. `problems` keep the plugin from loading

@@ -179,6 +179,7 @@ export async function setPluginId(path: string, id: string | null, by: string) {
 export async function dataUnder(id: string, configExists: boolean) {
   const settings = await db().selectFrom('settings').select('guild_id').where('scope', '=', id).execute();
   const kv = await db().selectFrom('kv').select(['guild_id', 'user_id']).where('namespace', '=', id).execute();
+  const jobs = await db().selectFrom('timers').select('key').where('kind', '=', 'job').where('owner', '=', id).execute();
   const distinct = (values: string[]) => new Set(values.filter((v) => v !== NONE)).size;
   return {
     settings: settings.length,
@@ -186,6 +187,7 @@ export async function dataUnder(id: string, configExists: boolean) {
     entries: kv.length,
     entryGuilds: distinct(kv.map((r) => r.guild_id)),
     entryUsers: distinct(kv.map((r) => r.user_id)),
+    jobs: jobs.length,
     configFile: configExists,
     protected: (await protectedIds()).has(id),
   };

@@ -65,6 +65,13 @@ export const coreSettingProblems = defineSettings('core', {
     description: 'Where to write the static HTML command list, e.g. public/help.html. Empty: none.',
     rootOnly: true, // a path on the host: a typo could overwrite another file
   },
+  timezone: {
+    type: 'timezone',
+    description:
+      "Time zone for plugins' scheduled jobs (cron) that don't name their own, e.g. Europe/Berlin. A change applies from each job's run after next. Per guild: coming with guild rules.",
+    default: 'UTC',
+    perGuild: true,
+  },
   help_url: {
     type: 'url',
     description: 'Public URL of that page; !help links to it.',
@@ -86,5 +93,7 @@ export const coreSettings = {
   logChannel: () => getSetting<string>('core', 'log_channel') ?? '',
   debug: () => getSetting<boolean>('core', 'debug') ?? false,
   helpPagePath: () => getSetting<string>('core', 'help_page_path') ?? '',
+  /** The time zone for a guild's scheduled jobs (its own, else the bot-wide one). */
+  timezone: (guildId?: string | null) => getSetting<string>('core', 'timezone', guildId ?? '') ?? 'UTC',
   helpUrl: () => getSetting<string>('core', 'help_url') ?? '',
 };

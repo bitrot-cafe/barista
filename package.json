@@ -1,6 +1,6 @@
 {
   "name": "bitbot",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -20,6 +20,7 @@
   "dependencies": {
     "@fluxerjs/core": "^3.5.0",
     "better-sqlite3": "^13.0.3",
+    "croner": "11.1.0",
     "kysely": "^0.29.8",
     "pg": "^8.23.1",
     "semver": "^7.8.6",

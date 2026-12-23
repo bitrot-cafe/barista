@@ -51,7 +51,7 @@ export type PluginMeta = {
 
 /** Names a plugin id can't take: the core's settings scopes and the plugin sources. */
 export const RESERVED_IDS = new Set(['core', 'admin', 'root', 'local', 'builtin']);
-const SETTING_TYPES = new Set(['string', 'number', 'boolean', 'id', 'url']);
+const SETTING_TYPES = new Set(['string', 'number', 'boolean', 'id', 'url', 'timezone']);
 /** An npm package name, optionally scoped. */
 export const PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 

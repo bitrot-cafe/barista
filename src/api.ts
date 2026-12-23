@@ -7,6 +7,7 @@ import { canActOn, hasRole, hasStaffFlag, rolesOf } from './roles.js';
 import { audit } from './audit.js';
 import { type PluginLoad, PluginStoppedError, runAs } from './guard.js';
 import { botInviteUrl } from './invite.js';
+import { jobsFor } from './jobs.js';
 import type { BotAPI, Command } from './plugin.js';
 import { onReactions, sameEmoji } from './reactions.js';
 import { configFor } from './settings.js';
@@ -35,12 +36,14 @@ export function botApiFor(path: string, id: string, load: PluginLoad): BotAPI {
       return fn(...args);
     };
   const config = configFor(scope);
+  const jobs = jobsFor(id, path);
   return {
     apiVersion: API_VERSION,
     id,
     config: { get: open(config.get) as BotAPI['config']['get'] },
     store: closing(createStore(scope), open),
     log: createLogger(path, 'plugin'),
+    jobs: { schedule: open(jobs.schedule), cancel: open(jobs.cancel), get: open(jobs.get), list: open(jobs.list) },
     signal: load.signal,
     audit: open((entry) => audit(scope, entry)),
     fluxer,
@@ -68,6 +71,7 @@ function closing(store: Store, open: <A extends unknown[], R>(fn: (...args: A) =
     set: open(store.set),
     delete: open(store.delete),
     list: open(store.list) as Store['list'],
+    listUsers: open(store.listUsers) as Store['listUsers'],
     guild: open((guildId: string) => closing(store.guild(guildId), open)),
     user: open((userId: string) => closing(store.user(userId), open)),
   };

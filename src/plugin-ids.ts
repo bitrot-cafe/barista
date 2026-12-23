@@ -55,6 +55,7 @@ function describeData(d: Awaited<ReturnType<typeof dataUnder>>) {
     d.entries
       ? `${d.entries} stored entr${d.entries === 1 ? 'y' : 'ies'}${d.entryGuilds || d.entryUsers ? ` (${d.entryGuilds} guild(s), ${d.entryUsers} user(s))` : ''}`
       : '',
+    d.jobs ? `${d.jobs} scheduled job(s)` : '',
     d.configFile ? 'a config file' : '',
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'nothing';
@@ -64,7 +65,7 @@ function describeData(d: Awaited<ReturnType<typeof dataUnder>>) {
 function foundLines(found: Awaited<ReturnType<typeof dataUnder>>, to: string) {
   const lines = [`• Under ${code(to)} it finds: ${describeData(found)}.`];
   if (found.configFile) lines.push(`  ⚠️ \`${configFileName(to)}\` exists: **this plugin will read the values in it** (secrets included).`);
-  if (found.entries || found.settings) lines.push('  ⚠️ **This plugin will read and change that data.**');
+  if (found.entries || found.settings || found.jobs) lines.push('  ⚠️ **This plugin will read and change that data.**');
   return lines;
 }
 

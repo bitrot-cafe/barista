@@ -21,6 +21,12 @@ export type Store = {
   delete(key: string): Promise<void>;
   /** Every entry whose key starts with `prefix` (all entries if omitted), sorted by key. */
   list<T extends Json = Json>(prefix?: string): Promise<{ key: string; value: T }[]>;
+  /**
+   * The same key from every user: entries stored under `.user(id)` of this store (this guild's, on a
+   * `.guild(id)` store), whose key starts with `prefix`, sorted by key, then user. For leaderboards and
+   * other per-player data. Not on a `.user(id)` store.
+   */
+  listUsers<T extends Json = Json>(prefix?: string): Promise<{ userId: string; key: string; value: T }[]>;
   /** The same store, for one guild. */
   guild(guildId: string): Store;
   /** The same store, for one user (within the current guild, if any). */
@@ -65,6 +71,21 @@ export function createStore(namespace: string, guildId = NONE, userId = NONE): S
       // substr, not LIKE: LIKE's case sensitivity differs between SQLite and Postgres.
       if (prefix) query = query.where(sql<boolean>`substr(key, 1, ${prefix.length}) = ${prefix}`);
       return (await query.orderBy('key').execute()).map((r) => ({ key: r.key, value: JSON.parse(r.value) }));
+    },
+    async listUsers(prefix = '') {
+      if (userId !== NONE) throw new Error('store.listUsers: already narrowed to one user');
+      let query = db()
+        .selectFrom('kv')
+        .select(['user_id', 'key', 'value'])
+        .where('namespace', '=', namespace)
+        .where('guild_id', '=', guildId)
+        .where('user_id', '!=', NONE);
+      if (prefix) query = query.where(sql<boolean>`substr(key, 1, ${prefix.length}) = ${prefix}`);
+      return (await query.orderBy('key').orderBy('user_id').execute()).map((r) => ({
+        userId: r.user_id,
+        key: r.key,
+        value: JSON.parse(r.value),
+      }));
     },
     guild(id) {
       if (!isId(id)) throw new Error(`store.guild: "${id}" isn't a guild ID`);

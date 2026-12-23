@@ -16,6 +16,7 @@ import { onShutdown, shutdown } from './lifecycle.js';
 import { loadPlugins, startPlugins, stopPlugins } from './loader.js';
 import { attachLogChannel, checkLogChannel, createLogger, postStartupLog } from './logger.js';
 import { attachMenus } from './menu.js';
+import { loadJobs, startJobs } from './jobs.js';
 import { prepareRepos } from './repos.js';
 import { loadApplicationOwner, loadPermissions, setRolesClient } from './roles.js';
 import { loadSettings } from './settings.js';
@@ -87,6 +88,7 @@ client.on(Events.Ready, () => {
 // dependencies to be approved are asked about (that needs the owner, for a DM when there's no log channel).
 client.once(Events.Ready, async () => {
   await startPlugins(client);
+  startJobs(client); // after every plugin's setup: due jobs run from here on
   await ownerLookup;
   void askApprovals(client);
 });
@@ -101,6 +103,7 @@ try {
   const { backend, applied } = await initDb(databaseUrl);
   await loadSettings();
   await loadCooldowns();
+  await loadJobs();
   startCooldownPruning();
   log.info(`Database: ${backend} (${describeUrl(databaseUrl)})${applied.length ? `, applied ${applied.join(', ')}` : ''}`);
 } catch (error) {

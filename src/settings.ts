@@ -17,7 +17,7 @@ import { isId, isOff, isOn } from './checks.js';
  * loaded into memory at startup, so reads are synchronous, cheap and can't throw.
  */
 
-export type SettingType = 'string' | 'number' | 'boolean' | 'id' | 'url';
+export type SettingType = 'string' | 'number' | 'boolean' | 'id' | 'url' | 'timezone';
 export type SettingValue = string | number | boolean;
 
 export type SettingDef = {
@@ -126,6 +126,21 @@ export function parseValue(type: SettingType, raw: string): SettingValue {
       if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) throw new Error(`${code(raw)} isn't an http(s) URL`);
       return url.toString();
     }
+    case 'timezone': {
+      const zone = timeZoneName(text);
+      if (!zone) throw new Error(`${code(raw)} isn't a time zone (e.g. UTC, Europe/Berlin, America/New_York)`);
+      return zone;
+    }
+  }
+}
+
+/** A time zone's canonical name ("europe/berlin" → "Europe/Berlin"), or null if it isn't one. */
+export function timeZoneName(text: string): string | null {
+  if (!text) return null;
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: text }).resolvedOptions().timeZone;
+  } catch {
+    return null;
   }
 }
 

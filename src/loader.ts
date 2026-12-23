@@ -28,6 +28,7 @@ import { BUILTIN_ROLES, unknownRoles } from './roles.js';
 import { ensureConfigFile, missingText, needsFile, readConfigFile } from './plugin-config.js';
 import { configFileName, defineSettings, forgetSettings, missingSettings } from './settings.js';
 import { checkApiVersion, checkFluxerRange } from './version.js';
+import { attachJobs, detachJobs, jobsReady, stopJobs } from './jobs.js';
 import { safeMode, safeModeReason } from './config.js';
 import {
   abortAll,
@@ -54,6 +55,8 @@ const log = createLogger('plugins');
 function asPlugin(value: unknown): Plugin {
   const p = value as Plugin;
   if (!p || !Array.isArray(p.commands)) throw new Error('index.ts must default-export a function returning { commands }');
+  if (p.jobs !== undefined && (typeof p.jobs !== 'object' || p.jobs === null || Object.values(p.jobs).some((h) => typeof h !== 'function')))
+    throw new Error('`jobs` must map names to handler functions');
   return p;
 }
 
@@ -363,6 +366,7 @@ function register({ folder, meta, ...prepared }: Prepared) {
   }
   const loaded = { ...plugin, path, source: folder.source, repo: folder.repo, meta };
   plugins.push(loaded);
+  attachJobs(meta.id, path, prepared.load, plugin.jobs);
   log.info(`Loaded plugin ${meta.title} v${meta.version} from ${path} (${plugin.commands.length} commands)`);
   return loaded;
 }
@@ -577,6 +581,7 @@ async function doUnload(path: string, force: boolean, stoppedReason: string | un
     problem ??= `its stop hook failed: ${failed instanceof Error ? failed.message : String(failed)}`;
   }
   closeLoad(load, 'the plugin was stopped');
+  detachJobs(p.meta.id, load);
   plugins.splice(plugins.indexOf(p), 1);
   if (stoppedReason) {
     const entry = { path, title: p.meta.title, reason: stoppedReason };
@@ -623,7 +628,7 @@ const setUp = new WeakSet<LoadedPlugin>();
 async function runSetup(p: LoadedPlugin, client: Client) {
   if (setUp.has(p)) return;
   setUp.add(p);
-  if (!p.setup) return;
+  if (!p.setup) return jobsReady(p.meta.id, client);
   const setup = p.setup;
   const plog = createLogger(p.path, 'plugin');
   const run = runAs(p.load, async () => setup({ client }));
@@ -636,6 +641,8 @@ async function runSetup(p: LoadedPlugin, client: Client) {
       run.catch((late) => plog.error('Setup failed after the bot stopped waiting', late));
     } else plog.error('Setup failed', error);
   }
+  // Its jobs run from now on (also after a failed or slow setup, as its commands do).
+  if (!p.load.stopping) jobsReady(p.meta.id, client);
 }
 
 /**
@@ -643,6 +650,7 @@ async function runSetup(p: LoadedPlugin, client: Client) {
  * can't use up the shutdown budget. Errors are logged and don't block the others.
  */
 export async function stopPlugins() {
+  stopJobs(); // no new runs
   // Signals first: long work ends early, and stop hooks find their plugin already told to wind down.
   abortAll('the bot is shutting down');
   await Promise.all(

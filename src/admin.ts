@@ -2,7 +2,9 @@ import { EmbedBuilder } from '@fluxerjs/core';
 import { recorder, sourceLabel, who } from './admin-util.js';
 import { clip, code, plain } from './text.js';
 import { recentAudit } from './audit.js';
+import { jobsOf, jobsSummary } from './jobs.js';
 import { createLogger } from './logger.js';
+import { chunk, paginate } from './paginate.js';
 import type { Command } from './plugin.js';
 import { plugins, type Module } from './registry.js';
 import { pluginsGroup, protectionRefusal } from './operate.js';
@@ -236,12 +238,69 @@ const auditCmd: Command = {
   },
 };
 
+const when = (ms: number) => `<t:${Math.floor(ms / 1000)}:R>`;
+
+const jobsCmd: Command = {
+  name: 'jobs',
+  description: "Plugins' scheduled jobs: per plugin, or one plugin's (never their payloads). Read-only.",
+  options: [{ name: 'plugin', type: 'string', required: false, description: 'A plugin id or path' }],
+  run: async (ctx) => {
+    const query = ctx.options.plugin as string | undefined;
+    if (!query) {
+      const rows = jobsSummary();
+      if (!rows.length) return ctx.reply('No scheduled jobs.');
+      const lines = rows.map((r) => {
+        const parts = [
+          `${r.stored} stored`,
+          r.waiting ? `${r.waiting} waiting` : '',
+          r.running ? `${r.running} running` : '',
+          r.skipped ? `${r.skipped} skipped as too late` : '',
+          r.gaveUp ? `⚠️ ${r.gaveUp} given up` : '',
+          r.noHandler ? `⚠️ ${r.noHandler} without a handler` : '',
+          r.next ? `next ${when(r.next.at)} (${code(r.next.key, 60)})` : '',
+        ].filter(Boolean);
+        return `**${r.id}**${r.loaded ? '' : ' (not loaded)'}: ${parts.join(' · ')}`;
+      });
+      const pages = chunk(lines, 15);
+      return paginate(ctx, pages.length, (page, reactions) =>
+        new EmbedBuilder()
+          .setTitle('Scheduled jobs')
+          .setDescription(pages[page]!.join('\n'))
+          .setFooter({
+            text: `Counts since the bot started. ${ctx.prefix}admin jobs <plugin> for one plugin's.${pages.length > 1 && reactions ? ` ⬅️ ➡️ page ${page + 1}/${pages.length}` : ''}`,
+          }),
+      );
+    }
+    const id = plugins.find((p) => p.path === query || p.meta.id === query)?.meta.id ?? query;
+    const list = jobsOf(id);
+    if (!list.length) return ctx.reply(`No scheduled jobs under ${code(id)}.`);
+    const lines = list.map((j) => {
+      const state =
+        j.state === 'gaveUp'
+          ? '⚠️ given up (cut off 3 times)'
+          : j.state === 'running'
+            ? `running since ${when(j.runningSince!)}`
+            : j.state === 'queued'
+              ? 'waiting to run'
+              : `next ${when(j.due)}`;
+      return `${code(j.key, 80)} · ${code(j.name, 40)} · ${state}${j.repeat ? ` · ${j.repeat}` : ''}${j.noHandler ? ' · ⚠️ no handler' : ''}`;
+    });
+    const pages = chunk(lines, 15);
+    return paginate(ctx, pages.length, (page, reactions) =>
+      new EmbedBuilder()
+        .setTitle(`Scheduled jobs: ${id} (${list.length})`)
+        .setDescription(pages[page]!.join('\n'))
+        .setFooter({ text: pages.length > 1 && reactions ? `⬅️ ➡️ page ${page + 1}/${pages.length}` : `${list.length} job(s)` }),
+    );
+  },
+};
+
 /** The !admin group. Exported so plugins' admin commands can be mounted under it. */
 export const adminGroup: Command = {
   name: 'admin',
-  description: 'Bot administration: settings, status, audit log, running plugins.',
+  description: 'Bot administration: settings, status, audit log, running plugins, scheduled jobs.',
   requiredRole: 'admin',
-  subcommands: [config, status, auditCmd, pluginsGroup],
+  subcommands: [config, status, auditCmd, pluginsGroup, jobsCmd],
 };
 
 export const adminModule: Module = {
