@@ -3,6 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { DATA_TABLES } from '../../src/db/schema.js';
 import { sql } from 'kysely';
 import { describeUrl, migrate, openDb, setDb, type Db } from '../../src/db/index.js';
 
@@ -18,7 +19,7 @@ let db: Db;
 before(async () => {
   db = openDb(url);
   if (url.startsWith('postgres')) {
-    await sql`drop table if exists settings, kv, audit_log, guilds, timers, plugin_repos, plugins_enabled, plugin_approvals, plugins_protected, plugin_ids, kysely_migration, kysely_migration_lock cascade`.execute(
+    await sql`drop table if exists ${sql.join([...DATA_TABLES, 'kysely_migration', 'kysely_migration_lock'].map((t) => sql.table(t)))} cascade`.execute(
       db,
     );
   }

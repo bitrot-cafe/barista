@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DATA_TABLES } from '../../src/db/schema.js';
 import { sql } from 'kysely';
 import { copyDatabase } from '../../src/db/copy.js';
 import { migrate, openDb } from '../../src/db/index.js';
@@ -40,7 +41,7 @@ const rowsOf = async (url: string) => {
 test(`round trip: sqlite → ${pgUrl ? 'postgres' : 'sqlite'} → sqlite keeps every row`, async () => {
   if (pgUrl) {
     const pg = openDb(pgUrl);
-    await sql`drop table if exists settings, kv, audit_log, guilds, timers, plugin_repos, plugins_enabled, plugin_approvals, plugins_protected, plugin_ids, guild_plugins_off, guild_rules, kysely_migration, kysely_migration_lock cascade`.execute(
+    await sql`drop table if exists ${sql.join([...DATA_TABLES, 'kysely_migration', 'kysely_migration_lock'].map((t) => sql.table(t)))} cascade`.execute(
       pg,
     );
     await pg.destroy();
