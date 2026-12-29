@@ -7,20 +7,9 @@ import { createLogger } from './logger.js';
 import { chunk, paginate } from './paginate.js';
 import type { Command } from './plugin.js';
 import { plugins, type Module } from './registry.js';
-import { pluginsGroup, protectionRefusal } from './operate.js';
+import { checkRootOnly, pluginsGroup } from './operate.js';
 import { findPluginFolders, protectedIds, type PluginFolder } from './repos.js';
-import { hasRole } from './roles.js';
-import {
-  configFileName,
-  definitionsOf,
-  describeScope,
-  missingRequired,
-  missingSettings,
-  resolve,
-  scopes,
-  setSetting,
-  unsetSetting,
-} from './settings.js';
+import { configFileName, describeScope, missingRequired, missingSettings, resolve, scopes, setSetting, unsetSetting } from './settings.js';
 import { setStatusTemplate } from './status.js';
 
 /*
@@ -50,18 +39,6 @@ const status: Command = {
     }
   },
 };
-
-/**
- * Root-only settings (immunity: an admin can't change what's reserved for root), and every setting of a
- * plugin root protected. Throws a readable reason.
- */
-async function checkRootOnly(ctx: { user: Parameters<typeof hasRole>[0] }, scope: string, key: string) {
-  if (definitionsOf(scope)[key]?.rootOnly && !(await hasRole(ctx.user, 'root'))) {
-    throw new Error(`${scope}.${key} can only be changed by bot root`);
-  }
-  const refusal = scope === 'core' ? null : await protectionRefusal(ctx.user, scope, 'change its settings');
-  if (refusal) throw new Error(refusal);
-}
 
 /**
  * A scope's title: "<bot name>'s global settings" for core, else its plugin's (the loaded one's, or the
@@ -282,7 +259,9 @@ const jobsCmd: Command = {
             ? `running since ${when(j.runningSince!)}`
             : j.state === 'queued'
               ? 'waiting to run'
-              : `next ${when(j.due)}`;
+              : j.held
+                ? 'waits: the plugin is off in its server'
+                : `next ${when(j.due)}`;
       return `${code(j.key, 80)} · ${code(j.name, 40)} · ${state}${j.repeat ? ` · ${j.repeat}` : ''}${j.noHandler ? ' · ⚠️ no handler' : ''}`;
     });
     const pages = chunk(lines, 15);

@@ -76,7 +76,7 @@ function ctxFor(options: Record<string, unknown>) {
           if (emoji === '❌')
             setImmediate(() => client.emit(Events.MessageReactionAdd, { messageId: 'prompt', userId: ROOT, emoji: { name: '✅' } }));
         },
-        edit: async ({ content }: { content: string }) => void say(content),
+        edit: async (m: { content: string; embeds?: unknown[] }) => void say(m.embeds?.length ? m : m.content),
         removeAllReactions: async () => {},
       };
     },

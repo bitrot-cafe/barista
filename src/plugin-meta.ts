@@ -2,7 +2,7 @@ import { parseCooldown } from './cooldown.js';
 import type { Cooldown } from './plugin.js';
 import type { SettingDef } from './settings.js';
 import { isName, isObject } from './checks.js';
-import { API_PATTERN, FLUXER_RANGE_MAX, validFluxerRange } from './version.js';
+import { API_PATTERN, FLUXER_RANGE_MAX, validDeclaredRange } from './version.js';
 
 /*
  * A plugin's metadata: its package.json. A folder is a plugin when its package.json has a "bitbot" object;
@@ -21,6 +21,7 @@ import { API_PATTERN, FLUXER_RANGE_MAX, validFluxerRange } from './version.js';
  *       "cooldown": 5,           // default cooldown for its commands
  *       "config": { ... },       // its settings (see SettingDef)
  *       "requireOneOf": [["a", "b"]], // at least one of each group must be set
+ *       "requires": { "economy": "^1.2" }, // plugins it uses, by declared id: the versions it works with
  *       "allowScripts": ["sharp"] // dependencies whose install scripts may run
  *     }
  *   }
@@ -44,13 +45,15 @@ export type PluginMeta = {
   config?: Record<string, SettingDef>;
   /** Groups of settings of which at least one must be set (several may be). */
   requireOneOf?: string[][];
+  /** The plugins it uses (requires.ts): the id each declares → a semver range of its version. */
+  requires?: Record<string, string>;
   allowScripts?: string[];
   /** It has (non-dev) dependencies to install. */
   hasDependencies: boolean;
 };
 
 /** Names a plugin id can't take: the core's settings scopes and the plugin sources. */
-export const RESERVED_IDS = new Set(['core', 'admin', 'root', 'local', 'builtin']);
+export const RESERVED_IDS = new Set(['core', 'admin', 'root', 'community', 'local', 'builtin']);
 const SETTING_TYPES = new Set(['string', 'number', 'boolean', 'id', 'url', 'timezone']);
 /** An npm package name, optionally scoped. */
 export const PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
@@ -116,7 +119,7 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
   }
   // Shown in the prompts root approves: checked here, so a repo can't put its own text there.
   if (typeof b.api === 'string' && !API_PATTERN.test(b.api.trim())) problems.push('"bitbot.api" must be major.minor, e.g. "0.6"');
-  if (typeof b.fluxer === 'string' && !validFluxerRange(b.fluxer.trim()))
+  if (typeof b.fluxer === 'string' && !validDeclaredRange(b.fluxer.trim()))
     problems.push(`"bitbot.fluxer" must be a semver range (e.g. "3" or "3 || 4"), at most ${FLUXER_RANGE_MAX} characters`);
   // Shown in every list line and as embed titles, and in the prompts root approves: one plain line.
   if (title.length > 64) problems.push('"bitbot.title" is longer than 64 characters');
@@ -170,6 +173,16 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
       else requireOneOf = list;
     }
   }
+  let requires: Record<string, string> | undefined;
+  if (b.requires !== undefined) {
+    const entries = isObject(b.requires) ? Object.entries(b.requires) : [];
+    // Shown in prompts and lists: names and ranges are checked here.
+    if (!isObject(b.requires) || !entries.every(([k, v]) => isName(k) && typeof v === 'string' && v.trim() !== '' && validDeclaredRange(v)))
+      problems.push('"bitbot.requires" must map plugin ids to semver ranges, e.g. { "economy": "^1.2" }');
+    else if (entries.length > 10) problems.push('"bitbot.requires" names more than 10 plugins');
+    else if (id && Object.hasOwn(b.requires, id)) problems.push('"bitbot.requires" names the plugin itself');
+    else if (entries.length) requires = Object.fromEntries(entries.map(([k, v]) => [k, (v as string).trim()]));
+  }
   let allowScripts: string[] | undefined;
   if (b.allowScripts !== undefined) {
     if (Array.isArray(b.allowScripts) && b.allowScripts.every((p) => typeof p === 'string' && PACKAGE.test(p)))
@@ -193,6 +206,7 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
       cooldown,
       config,
       requireOneOf,
+      requires,
       allowScripts,
       hasDependencies: isObject(deps) && Object.keys(deps).length > 0,
     },

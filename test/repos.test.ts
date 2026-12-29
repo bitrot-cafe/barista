@@ -192,6 +192,7 @@ test('package.json metadata: the bitbot block, npm fields, and what makes it a p
       cooldown: { seconds: 60, per: 'guild' },
       config: { channel: { type: 'id', description: 'Where', perGuild: true } },
       requireOneOf: undefined,
+      requires: undefined,
       allowScripts: ['sharp', '@img/sharp-linux-x64'],
       hasDependencies: true,
     },

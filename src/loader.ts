@@ -15,6 +15,7 @@ import type { PluginMeta } from './plugin-meta.js';
 import {
   type BotCommand,
   commands,
+  type DisabledPlugin,
   disabledPlugins,
   leaves,
   mounts,
@@ -23,7 +24,8 @@ import {
   requiredRolesOf,
   type LoadedPlugin,
 } from './registry.js';
-import { enabledPlugins, findPluginFolders, stoppedPlugins, type PluginFolder } from './repos.js';
+import { available, badExports, declaredId, providers, resolveRequires, stopLayers, usersOf, waitingReason } from './requires.js';
+import { enabledPaths, enabledPlugins, findPluginFolders, stoppedPlugins, type PluginFolder } from './repos.js';
 import { BUILTIN_ROLES, unknownRoles } from './roles.js';
 import { ensureConfigFile, missingText, needsFile, readConfigFile } from './plugin-config.js';
 import { configFileName, defineSettings, forgetSettings, missingSettings } from './settings.js';
@@ -57,6 +59,8 @@ function asPlugin(value: unknown): Plugin {
   if (!p || !Array.isArray(p.commands)) throw new Error('index.ts must default-export a function returning { commands }');
   if (p.jobs !== undefined && (typeof p.jobs !== 'object' || p.jobs === null || Object.values(p.jobs).some((h) => typeof h !== 'function')))
     throw new Error('`jobs` must map names to handler functions');
+  const exported = badExports(p.exports);
+  if (exported) throw new Error(exported);
   return p;
 }
 
@@ -140,8 +144,26 @@ export function findDuplicateIds(folders: { path: string; id?: string }[]) {
 }
 
 type Prepared = Plugin & { folder: PluginFolder; meta: PluginMeta; load: PluginLoad };
-/** `waiting`: for root to approve its dependencies; `blocked`: for a required setting. Neither is an error. */
-type Outcome = { plugin: Prepared } | { reason: string; waiting?: true; blocked?: 'settings' };
+/** `waiting`: for root to approve its dependencies; `blocked`: for a required setting or plugin. None is an error. */
+type Outcome = { plugin: Prepared } | { reason: string; waiting?: true; blocked?: 'settings' | 'requires' };
+
+/** Record (or replace) why an enabled plugin isn't loaded. */
+function setDisabled(entry: DisabledPlugin) {
+  const i = disabledPlugins.findIndex((d) => d.path === entry.path);
+  if (i >= 0) disabledPlugins[i] = entry;
+  else disabledPlugins.push(entry);
+}
+
+/** The entry of a plugin waiting for one it requires: its reason follows what's running. */
+const waitingEntry = (path: string, meta: PluginMeta): DisabledPlugin => ({
+  path,
+  title: meta.title,
+  meta,
+  waits: true,
+  get reason() {
+    return waitingReason(meta);
+  },
+});
 
 /** Enabled plugins waiting for root to approve their dependencies (asked once connected, see approvals.ts). */
 export const awaitingApproval = new Map<string, { folder: PluginFolder; info: DepsInfo }>();
@@ -168,9 +190,10 @@ export const loadedBefore = (path: string, times = 1) => (loadCount.get(path) ??
 
 /**
  * Everything short of registering one plugin: metadata, API check, dependencies (installed if approved),
- * settings, then the import. Its code runs only at the import, after every check passed.
+ * settings, the plugins it requires, then the import. Its code runs only at the import, after every check
+ * passed. `running`: the plugins it can use, read when needed.
  */
-async function prepare(folder: PluginFolder): Promise<Outcome> {
+async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, 'meta' | 'load'>[]): Promise<Outcome> {
   const { path, meta } = folder;
   if (!meta) return { reason: folder.problem ?? 'unreadable package.json' };
   const blocked = needsRestart.get(path);
@@ -225,6 +248,9 @@ async function prepare(folder: PluginFolder): Promise<Outcome> {
   const missing = missingMessage(meta);
   if (missing)
     return { reason: `${missing}${settings.unwritable && needsFile(meta) ? ` (${settings.unwritable})` : ''}`, blocked: 'settings' };
+  // Settled here, for as long as this load lasts.
+  const { uses, missing: lacks } = resolveRequires(meta, running());
+  if (lacks.length) return { reason: waitingReason(meta), blocked: 'requires' };
   // Its code runs from here on, as this plugin (guard.ts): what it starts and breaks is blamed on it.
   registerPluginDir(folder.dir, path);
   // Stack frames name the real path: a symlinked folder is registered under both.
@@ -232,7 +258,8 @@ async function prepare(folder: PluginFolder): Promise<Outcome> {
   if (real !== folder.dir) registerPluginDir(real, path);
   const plog = createLogger(path, 'plugin');
   // This load: its signal, listeners and commands (guard.ts). A failure below closes it.
-  const load = newLoad(path);
+  const load = newLoad(path, meta.id);
+  load.uses = uses;
   let run: Promise<Plugin> | undefined;
   try {
     run = runAs(load, async () => {
@@ -255,6 +282,7 @@ async function prepare(folder: PluginFolder): Promise<Outcome> {
           : `its command options are declared wrong: ${badOpts.join('; ')}`,
       };
     }
+    load.exports = plugin.exports ?? {};
     loadedFrom.set(path, from);
     loadCount.set(path, (loadCount.get(path) ?? 0) + 1);
     return { plugin: { ...plugin, folder, meta, load } };
@@ -400,15 +428,18 @@ export async function loadPlugins() {
   const off = (path: string, reason: string, title?: string, waiting = false) => {
     if (waiting) createLogger(path, 'plugin').warn(`Not loaded yet: ${reason}`);
     else createLogger(path, 'plugin').error(`Not loaded: ${reason}`);
-    disabledPlugins.push({ path, title, reason });
+    const meta = folders.find((f) => f.path === path)?.meta;
+    setDisabled({ path, title, reason, meta });
   };
+  // Waiting for a plugin it requires: said at the end, when it's known what happened to that one.
+  const wait = (path: string, meta: PluginMeta) => setDisabled(waitingEntry(path, meta));
   // Stopped by an admin: enabled, but left out (and not in the clash and duplicate checks).
   const stopped = (path: string) => !!enabled.get(path);
   for (const path of enabled.keys()) {
     if (stopped(path)) {
       log.info(`Not loading ${path}: it's stopped`);
       const folder = folders.find((f) => f.path === path);
-      disabledPlugins.push({ path, title: folder?.title, reason: STOPPED });
+      setDisabled({ path, title: folder?.title, reason: STOPPED, meta: folder?.meta, stopped: true });
       // Its settings, so they can be changed while it's stopped (often why it was stopped).
       if (folder?.meta) {
         const { problem } = await declareSettings(folder.meta, path);
@@ -416,7 +447,7 @@ export async function loadPlugins() {
       }
     } else if (!folders.some((f) => f.path === path)) off(path, 'enabled, but not found (removed from disk?)');
   }
-  const toLoad = folders.filter((f) => enabled.has(f.path) && !stopped(f.path));
+  const toLoad = providersFirst(folders.filter((f) => enabled.has(f.path) && !stopped(f.path)));
   const duplicates = isDebug() ? new Map<string, string>() : findDuplicateIds(toLoad);
   const seen = new Set<string>();
 
@@ -431,8 +462,9 @@ export async function loadPlugins() {
       continue;
     }
     if (id) seen.add(id);
-    const outcome = await prepare(folder);
-    if ('reason' in outcome) off(folder.path, outcome.reason, folder.title, outcome.waiting || !!outcome.blocked);
+    const outcome = await prepare(folder, () => candidates);
+    if ('reason' in outcome && outcome.blocked === 'requires') wait(folder.path, folder.meta!);
+    else if ('reason' in outcome) off(folder.path, outcome.reason, folder.title, outcome.waiting || !!outcome.blocked);
     else candidates.push(outcome.plugin);
   }
 
@@ -449,13 +481,32 @@ export async function loadPlugins() {
       closeLoad(c.load, "it wasn't loaded");
       forgetSettings(c.meta.id);
       off(c.folder.path, `${clash}. Disable one of them, or set BITBOT_DEBUG=true to load the first`, c.meta.title);
+    } else if ([...c.load.uses.values()].some((l) => l.closed)) {
+      // One it requires lost a clash just now (providers come first here).
+      closeLoad(c.load, "it wasn't loaded");
+      wait(c.folder.path, c.meta);
     } else register(c);
   }
+  for (const d of disabledPlugins) if (d.waits) createLogger(d.path, 'plugin').warn(`Not loaded yet: ${d.reason}`);
 
   // Roles in permissions.yaml that neither the core nor any plugin present (enabled or not) declares:
   // most likely a typo, which would silently grant nothing.
   const unknown = unknownRoles(folders.flatMap((f) => f.meta?.roles ?? []));
   if (unknown.length) log.warn(`permissions.yaml has role(s) nothing declares (typo?): ${unknown.join(', ')}`);
+}
+
+/** Plugins in load order: each after the ones it requires (the rest of the order is kept; circles are left as is). */
+function providersFirst(folders: PluginFolder[]): PluginFolder[] {
+  const out = new Set<PluginFolder>();
+  const visiting = new Set<PluginFolder>();
+  const visit = (f: PluginFolder) => {
+    if (out.has(f) || visiting.has(f)) return;
+    visiting.add(f);
+    for (const id of Object.keys(f.meta?.requires ?? {})) for (const p of folders) if (p.meta && declaredId(p.meta) === id) visit(p);
+    out.add(f);
+  };
+  folders.forEach(visit);
+  return [...out];
 }
 
 /** The reason a stopped plugin isn't loaded (shown by list and info). */
@@ -465,21 +516,41 @@ export const STOPPED = 'stopped by an admin';
 const registeredPaths = () => pathsIn(() => true);
 
 /** Why a late load didn't happen. `refused`: it can't coexist with what's loaded (clash, duplicate id). */
-export type LateFailure = { reason: string; refused?: true; waiting?: true; blocked?: 'settings' };
+export type LateFailure = { reason: string; refused?: true; waiting?: true; blocked?: 'settings' | 'requires' };
 
 const inFlight = new Map<string, Promise<LateFailure | null>>();
 
 /**
  * Load one enabled plugin while the bot runs (after its dependencies were approved, or on enable), and run
  * its setup. Returns why it didn't load, or null. Two calls for the same plugin at once share one load (no
- * two installs in one folder), and a load waits for a stop of the same plugin in progress (serial).
+ * two installs in one folder), and a load waits for a stop of the same plugin in progress (serial). Once it's
+ * loaded, the plugins waiting for it are loaded too, before this resolves.
  */
 export function loadLate(folder: PluginFolder, client: Client): Promise<LateFailure | null> {
   const running = inFlight.get(folder.path);
   if (running) return running;
   const load = serial(folder.path, () => doLoadLate(folder, client)).finally(() => inFlight.delete(folder.path));
   inFlight.set(folder.path, load);
-  return load;
+  // Outside its queue (see serial).
+  return load.then(async (failed) => {
+    if (!failed) await loadWaiting(client);
+    return failed;
+  });
+}
+
+/** Load the enabled plugins that wait for others, if what they require runs now. */
+async function loadWaiting(client: Client) {
+  const ready = () => disabledPlugins.filter((d) => d.waits && d.meta && !resolveRequires(d.meta, providers()).missing.length);
+  if (!ready().length) return;
+  try {
+    // From disk: still enabled, not stopped meanwhile, and under the id it has now.
+    const [folders, enabled, stopped] = await Promise.all([findPluginFolders(), enabledPaths(), stoppedPlugins()]);
+    const paths = new Set(ready().map((d) => d.path));
+    const now = folders.filter((f) => paths.has(f.path) && enabled.has(f.path) && !stopped.has(f.path));
+    await Promise.all(now.map((f) => loadLate(f, client)));
+  } catch (error) {
+    log.error("Couldn't load the plugins waiting for others", error);
+  }
 }
 
 async function doLoadLate(folder: PluginFolder, client: Client): Promise<LateFailure | null> {
@@ -492,17 +563,18 @@ async function doLoadLate(folder: PluginFolder, client: Client): Promise<LateFai
   if (safeMode) return { reason: `safe mode is on (${safeModeReason}): it loads at the next normal start` };
   const failed = (f: LateFailure) => {
     // What list and approve show from now on.
-    const entry = { path: folder.path, title: folder.title, reason: f.reason };
-    const i = disabledPlugins.findIndex((d) => d.path === folder.path);
-    if (i >= 0) disabledPlugins[i] = entry;
-    else disabledPlugins.push(entry);
+    setDisabled(
+      f.blocked === 'requires' && folder.meta
+        ? waitingEntry(folder.path, folder.meta)
+        : { path: folder.path, title: folder.title, reason: f.reason, meta: folder.meta },
+    );
     if (!f.waiting) awaitingApproval.delete(folder.path);
     createLogger(folder.path, 'plugin').warn(`Not loaded: ${f.reason}`);
     return f;
   };
   const twin = plugins.find((p) => p.meta.id === folder.id);
   if (twin) return failed({ reason: `the id "${folder.id}" is already loaded from ${twin.path}`, refused: true });
-  const outcome = await prepare(folder);
+  const outcome = await prepare(folder, providers);
   if ('reason' in outcome) return failed(outcome);
   const clash = isDebug()
     ? undefined
@@ -512,6 +584,12 @@ async function doLoadLate(folder: PluginFolder, client: Client): Promise<LateFai
     forgetSettings(outcome.plugin.meta.id);
     return failed({ reason: clash.replace('is a core command', 'already exists'), refused: true });
   }
+  // One it requires began stopping while this loaded. From here to register nothing waits, so a stop either
+  // is seen here or finds this plugin among the ones to stop first.
+  if (![...outcome.plugin.load.uses.values()].every(available)) {
+    closeLoad(outcome.plugin.load, 'a plugin it requires was stopped');
+    return failed({ reason: waitingReason(outcome.plugin.meta), blocked: 'requires' });
+  }
   const loaded = register(outcome.plugin);
   awaitingApproval.delete(folder.path);
   const i = disabledPlugins.findIndex((d) => d.path === folder.path);
@@ -520,7 +598,12 @@ async function doLoadLate(folder: PluginFolder, client: Client): Promise<LateFai
   return null;
 }
 
-/** Loads and stops of one plugin, one at a time (path -> the last one queued). */
+/**
+ * Loads and stops of one plugin, one at a time (path -> the last one queued).
+ * A plugin's work here may wait for the queues of the plugins that use it (a stop takes them down first), so it
+ * must never wait for the queue of one it requires: that would deadlock. A load only looks at whether its
+ * providers run, and the loads a provider's start brings on come after its own work (loadLate).
+ */
 const queues = new Map<string, Promise<unknown>>();
 function serial<T>(path: string, work: () => Promise<T>): Promise<T> {
   const next = (queues.get(path) ?? Promise.resolve()).then(work, work);
@@ -533,8 +616,11 @@ function serial<T>(path: string, work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** How a stop went. `loaded`: it was running. `problem`: it didn't finish cleanly (it now needs a restart to start). */
-export type Unloaded = { loaded: boolean; problem?: string };
+/**
+ * How a stop went. `loaded`: it was running. `problem`: it didn't finish cleanly (it now needs a restart to
+ * start). `unclean`: the same, for plugins that were stopped with it because they require it.
+ */
+export type Unloaded = { loaded: boolean; problem?: string; unclean?: { path: string; problem: string }[] };
 
 /**
  * Soft stop: take a loaded plugin out of the running bot without a restart. Cooperative: the core cuts off
@@ -546,13 +632,43 @@ export type Unloaded = { loaded: boolean; problem?: string };
  * 3. Over: its signal aborts and its `bot` object closes (leftover code gets PluginStoppedError).
  * If step 2 doesn't finish (out of time, or the hook threw), its work may still be running: it can't start
  * again until the bot restarts. `stoppedReason`: what list and info show for it (none when it was disabled).
+ * The plugins that require it are stopped before all that, the same way (those that don't depend on each
+ * other at once), and wait until it's back.
  * Store the stopped/disabled mark first, so a crash during the wait doesn't bring it back.
  */
 export function unloadPlugin(path: string, { force = false, stoppedReason }: { force?: boolean; stoppedReason?: string } = {}) {
-  return serial(path, () => doUnload(path, force, stoppedReason));
+  return serial(path, async (): Promise<Unloaded> => {
+    const p = plugins.find((x) => x.path === path);
+    if (!p) return { loaded: false };
+    p.load.leaving = true; // no new plugin starts using it
+    const unclean = await stopUsers(path, force);
+    const result = await doUnload(path, force, (x) =>
+      stoppedReason ? { path, title: x.meta.title, reason: stoppedReason, meta: x.meta, stopped: true } : null,
+    );
+    return { ...result, ...(unclean.length ? { unclean } : {}) };
+  });
 }
 
-async function doUnload(path: string, force: boolean, stoppedReason: string | undefined): Promise<Unloaded> {
+/** Stop the plugins that use `path`, and theirs before them. Returns the ones that didn't stop cleanly. */
+async function stopUsers(path: string, force: boolean): Promise<{ path: string; problem: string }[]> {
+  const stops = usersOf(path).map((user) =>
+    serial(user.path, async () => {
+      if (!plugins.includes(user)) return []; // stopped meanwhile, through another plugin it uses
+      user.load.leaving = true;
+      const unclean = await stopUsers(user.path, force);
+      const { problem } = await doUnload(user.path, force, (x) => waitingEntry(x.path, x.meta));
+      return problem ? [...unclean, { path: user.path, problem }] : unclean;
+    }),
+  );
+  return (await Promise.all(stops)).flat();
+}
+
+/**
+ * Only through unloadPlugin, which sets `leaving` and takes the dependents down first (in one step, no await
+ * between): that's what keeps a plugin from coming up on a provider that's going away.
+ * `entry`: what the lists show for it from then on, if anything.
+ */
+async function doUnload(path: string, force: boolean, entry: (p: LoadedPlugin) => DisabledPlugin | null): Promise<Unloaded> {
   const i = plugins.findIndex((p) => p.path === path);
   if (i < 0) return { loaded: false };
   const p = plugins[i]!;
@@ -583,12 +699,8 @@ async function doUnload(path: string, force: boolean, stoppedReason: string | un
   closeLoad(load, 'the plugin was stopped');
   detachJobs(p.meta.id, load);
   plugins.splice(plugins.indexOf(p), 1);
-  if (stoppedReason) {
-    const entry = { path, title: p.meta.title, reason: stoppedReason };
-    const at = disabledPlugins.findIndex((d) => d.path === path);
-    if (at >= 0) disabledPlugins[at] = entry;
-    else disabledPlugins.push(entry);
-  }
+  const shown = entry(p);
+  if (shown) setDisabled(shown);
   if (problem) {
     needsRestart.set(path, `it didn't stop cleanly (${problem})`);
     plog.warn(`Stopped, but not cleanly: ${problem}. Its work may still be running; it can't start again until the bot restarts`);
@@ -620,6 +732,7 @@ function unregister(p: LoadedPlugin) {
 export async function startPlugins(client: Client) {
   // A copy: a stop while a setup is awaited takes its plugin out of the live list, which would skip the next.
   for (const p of [...plugins]) if (!p.load.stopping) await runSetup(p, client);
+  await loadWaiting(client); // one enabled or started while its provider's setup was still running
 }
 
 /** Plugins whose setup ran (a late load during startPlugins' loop would otherwise run twice). */
@@ -628,7 +741,10 @@ const setUp = new WeakSet<LoadedPlugin>();
 async function runSetup(p: LoadedPlugin, client: Client) {
   if (setUp.has(p)) return;
   setUp.add(p);
-  if (!p.setup) return jobsReady(p.meta.id, client);
+  if (!p.setup) {
+    p.load.ready = true;
+    return jobsReady(p.meta.id, client);
+  }
   const setup = p.setup;
   const plog = createLogger(p.path, 'plugin');
   const run = runAs(p.load, async () => setup({ client }));
@@ -641,31 +757,39 @@ async function runSetup(p: LoadedPlugin, client: Client) {
       run.catch((late) => plog.error('Setup failed after the bot stopped waiting', late));
     } else plog.error('Setup failed', error);
   }
+  p.load.ready = true;
   // Its jobs run from now on (also after a failed or slow setup, as its commands do).
   if (!p.load.stopping) jobsReady(p.meta.id, client);
 }
 
 /**
- * Abort every signal (bot.signal, ctx.signal), then run every plugin's stop hook (shutdown), all at once, each given timeouts.stop: one slow plugin
- * can't use up the shutdown budget. Errors are logged and don't block the others.
+ * Abort every signal (bot.signal, ctx.signal), then run every plugin's stop hook (shutdown), each given
+ * timeouts.stop: one slow plugin can't use up the shutdown budget. In layers, a plugin before the ones it
+ * requires (so its hook can still hand them work), a layer at once. More than two layers share the time of two:
+ * the whole shutdown has 5 s (lifecycle.ts). Errors are logged and don't block the others.
  */
 export async function stopPlugins() {
   stopJobs(); // no new runs
   // Signals first: long work ends early, and stop hooks find their plugin already told to wind down.
   abortAll('the bot is shutting down');
-  await Promise.all(
-    plugins.map(async (p) => {
-      const stop = p.stop;
-      if (!stop) return;
-      try {
-        await withTimeout(
-          runAs(p.load, async () => stop()),
-          timeouts.stop,
-          'stop',
-        );
-      } catch (error) {
-        createLogger(p.path, 'plugin').error('Stop failed', error);
-      }
-    }),
-  );
+  const layers = stopLayers();
+  const budget = Math.min(timeouts.stop, (2 * timeouts.stop) / layers.length);
+  for (const layer of layers) {
+    await Promise.all(
+      layer.map(async (p) => {
+        try {
+          const stop = p.stop;
+          if (stop)
+            await withTimeout(
+              runAs(p.load, async () => stop()),
+              budget,
+              'stop',
+            );
+        } catch (error) {
+          createLogger(p.path, 'plugin').error('Stop failed', error);
+        }
+        p.load.finished = true;
+      }),
+    );
+  }
 }

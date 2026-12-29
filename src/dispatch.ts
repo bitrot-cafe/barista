@@ -7,9 +7,9 @@ import { coreSignal, PluginStoppedError, runAs, runSignal } from './guard.js';
 import { groupUsage, usageLine } from './help.js';
 import { createLogger, errorMessage, isDebug } from './logger.js';
 import { menusFor } from './menu.js';
-import { checkAccess, permissionErrorReply } from './permissions.js';
+import { checkAccess, commandOff, permissionErrorReply, usable } from './permissions.js';
 import { applyFixes, parseOptions, resolveOptions } from './options.js';
-import { type BotCommand, resolveCommand } from './registry.js';
+import { type BotCommand, leaves, resolveCommand } from './registry.js';
 import { rolesOf } from './roles.js';
 import { clip, code } from './text.js';
 
@@ -89,13 +89,17 @@ export async function handleMessage(message: Message, me: string | undefined) {
 
   try {
     try {
-      const problem = await checkAccess(ctx, command);
-      if (problem) {
-        // Told once a minute: asking again (or a script asking) doesn't get a reply each time.
-        if (tellOnce(`${message.author.id}:${command.name}:${problem}`)) await message.reply(problem);
-        return;
+      // Told once a minute: asking again (or a script asking) doesn't get a reply each time. Null: silence.
+      const refuse = async (say: string | null) => {
+        if (say && tellOnce(`${message.author.id}:${command.name}:${say}`)) await message.reply(say);
+      };
+      const access = await checkAccess(ctx, command);
+      if (!access.ok) return void (await refuse(access.say));
+      if (!command.run) {
+        // A group on its own: show what's in it for them.
+        const { list, say } = await usable(ctx, leaves(command));
+        return void (list.length ? await message.reply(groupUsage(list, prefix)) : await refuse(say));
       }
-      if (!command.run) return void (await message.reply(groupUsage(command, prefix))); // a group on its own: show what's in it
       // Bot root and admins are exempt; otherwise the command's own cooldown, else the plugin's, else the bot's.
       // The window is reserved now and charged only if the use counted (see cooldown.ts).
       const held = await rolesOf(message.author);
@@ -155,8 +159,9 @@ export async function handleMessage(message: Message, me: string | undefined) {
         }
         if (!ready) return;
       }
-      // Its plugin was stopped while this waited (a question above): not run.
+      // Its plugin was stopped while this waited (a question above), or switched off in this guild: not run.
       const load = command.load;
+      if (commandOff(command, message.guildId)) return void reservation.release();
       if (load?.stopping) {
         reservation.release();
         return void (await message.reply(stoppedReply(command)));

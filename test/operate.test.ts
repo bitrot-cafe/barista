@@ -91,7 +91,7 @@ function ctxFor(user: string, options: Record<string, unknown>, beforeAnswer: ()
               client.emit(Events.MessageReactionAdd, { messageId: 'prompt', userId: user, emoji: { name: '✅' } });
             });
         },
-        edit: async ({ content }: { content: string }) => void say(content),
+        edit: async (m: { content: string; embeds?: unknown[] }) => void say(m.embeds?.length ? m : m.content),
         removeAllReactions: async () => {},
       };
     },

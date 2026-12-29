@@ -16,7 +16,9 @@ import {
   stoppedPlugins,
   type PluginFolder,
 } from './repos.js';
+import { dependentsOf, stopsToo, uncleanText } from './requires.js';
 import { hasRole, type Who } from './roles.js';
+import { definitionsOf } from './settings.js';
 import { clip, code, plain } from './text.js';
 
 /*
@@ -40,6 +42,30 @@ const when = (at: string) => `<t:${Math.floor(Date.parse(at) / 1000)}:R>`;
 export async function protectionRefusal(user: Who, id: string | undefined, what: string) {
   if (!id || !(await protectedIds()).has(id) || (await hasRole(user, 'root'))) return null;
   return `${code(id)} is protected: only bot root can ${what}`;
+}
+
+/**
+ * Root-only settings (immunity: an admin can't change what's reserved for root), and every setting of a
+ * plugin root protected. Throws a readable reason.
+ */
+export async function checkRootOnly(ctx: { user: Parameters<typeof hasRole>[0] }, scope: string, key: string) {
+  if (definitionsOf(scope)[key]?.rootOnly && !(await hasRole(ctx.user, 'root'))) {
+    throw new Error(`${scope}.${key} can only be changed by bot root`);
+  }
+  const refusal = scope === 'core' ? null : await protectionRefusal(ctx.user, scope, 'change its settings');
+  if (refusal) throw new Error(refusal);
+}
+
+/**
+ * Why the caller may not stop `path`, for a protected plugin among the ones that would stop with it: stopping
+ * what a protected plugin needs is stopping it. Null if they may.
+ */
+export async function dependentsRefusal(user: Who, path: string, what = 'stop what it needs') {
+  for (const p of dependentsOf(path)) {
+    const refusal = await protectionRefusal(user, p.meta.id, what);
+    if (refusal) return refusal;
+  }
+  return null;
 }
 
 /** A plugin's id: from disk, or (package.json unreadable now) from the loaded plugin, so protection holds. */
@@ -164,8 +190,8 @@ const start: Command = {
     const refusal = await protectionRefusal(ctx.user, idOf(found), 'start or stop it');
     if (refusal) return ctx.reply(`Can't start it: ${refusal}.`);
     const stopped = (await stoppedPlugins()).get(path);
-    if (plugins.find((p) => p.path === path)?.load.stopping)
-      return ctx.reply(`\`${path}\` is being stopped; start it again once that's done.`);
+    const running = plugins.find((p) => p.path === path)?.load;
+    if (running?.stopping || running?.leaving) return ctx.reply(`\`${path}\` is being stopped; start it again once that's done.`);
     if (plugins.some((p) => p.path === path)) {
       // Marked stopped while still loaded (its restart didn't happen): starting just clears the mark.
       if (stopped) {
@@ -192,8 +218,8 @@ const start: Command = {
       );
     }
     // Started again in this process: the module in memory ran, so edits to its code need a restart.
-    const old = found.source === 'local' && loadedBefore(path, 2) ? ' (Code changes since the bot started need a restart.)' : '';
-    return ctx.reply(`Started \`${path}\`. \`${ctx.prefix}help ${found.id}\` shows its commands.${old}`);
+    const old = found.source === 'local' && loadedBefore(path, 2) ? '*(Code changes since the bot started need a restart.)*' : '';
+    return ctx.reply({ embeds: [startedEmbed('Started', found, ctx.prefix, old)] });
   },
 };
 
@@ -211,7 +237,7 @@ const stop: Command = {
     if (typeof found === 'string') return ctx.reply(`Can't stop it: ${found}`);
     const { path } = found;
     const force = ctx.options.force === true;
-    const refusal = await protectionRefusal(ctx.user, idOf(found), 'start or stop it');
+    const refusal = (await protectionRefusal(ctx.user, idOf(found), 'start or stop it')) ?? (await dependentsRefusal(ctx.user, path));
     if (refusal) return ctx.reply(`Can't stop it: ${refusal}.`);
     const loaded = plugins.some((p) => p.path === path);
     const already = (await stoppedPlugins()).has(path);
@@ -232,11 +258,11 @@ const stop: Command = {
     }
     const { ok, prompt } = await confirm(
       ctx,
-      `Stop \`${path}\` in every guild until it's started again?${force ? " **--force**: it's cut off at once, without finishing what it's doing." : ''}${shield}`,
+      `Stop \`${path}\` in every guild until it's started again?${force ? " **--force**: it's cut off at once, without finishing what it's doing." : ''}${stopsToo([path])}${shield}`,
     );
     if (!ok) return prompt.edit({ content: 'Cancelled.' });
     // Root may have protected it while the prompt waited.
-    const late = await protectionRefusal(ctx.user, idOf(found), 'start or stop it');
+    const late = (await protectionRefusal(ctx.user, idOf(found), 'start or stop it')) ?? (await dependentsRefusal(ctx.user, path));
     if (late) return prompt.edit({ content: `Not stopped: ${late}.` });
     // The mark first: if the bot dies while it winds down, it comes back without it.
     if (!(await setStopped(path, who(ctx)))) return prompt.edit({ content: `\`${path}\` isn't enabled anymore.` });
@@ -244,10 +270,18 @@ const stop: Command = {
     log.notice(`Plugin ${path} stopped by ${who(ctx)}${force ? ' (--force)' : ''}`);
     if (!force)
       await prompt.edit({ content: `Stopping \`${path}\`: waiting up to ${timeouts.grace / 1000}s for it to finish what it's doing…` });
-    const { problem } = await unloadPlugin(path, { force, stoppedReason: STOPPED });
-    return prompt.edit({ content: stoppedText(path, problem, ctx.prefix) });
+    const { problem, unclean } = await unloadPlugin(path, { force, stoppedReason: STOPPED });
+    return prompt.edit({ content: `${stoppedText(path, problem, ctx.prefix)}${uncleanText(unclean, ctx.prefix)}` });
   },
 };
+
+/** The reply after a plugin loaded (`what`: Started, Enabled, ...), with the dependents that came up with it. */
+export function startedEmbed(what: string, { path, id }: Pick<PluginFolder, 'path' | 'id'>, prefix: string, note = '') {
+  const lines = [`${what} \`${path}\``, `\`${prefix}help ${id}\` shows its commands.`, note].filter(Boolean);
+  const also = dependentsOf(path).map((p) => `\`${p.path}\``);
+  if (also.length) lines.push('', 'Dependent plugins also started:', ...also);
+  return new EmbedBuilder().setDescription(clip(lines.join('\n'), 4000));
+}
 
 /** The reply after a stop (or disable): whether it ended cleanly, and what that means for starting it again. */
 export function stoppedText(path: string, problem: string | undefined, prefix: string, what = 'Stopped') {

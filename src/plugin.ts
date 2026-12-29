@@ -341,6 +341,7 @@ export type Plugin = {
    *   aborts. Taking longer, or throwing, leaves it stopped but not cleanly: it can't start again until
    *   the bot restarts.
    * - Shutdown, restart, update, or a forced stop: `bot.signal` has already aborted, and it has 2 s.
+   * Plugins it requires stop after it, so it can still hand work to them here.
    * The grace is a courtesy, not a guarantee (a crash or reboot cuts work off): stay safe when interrupted.
    */
   stop?: () => void | Promise<void>;
@@ -350,6 +351,17 @@ export type Plugin = {
    * restarts, updates and stops. Jobs run once the plugin's setup has run.
    */
   jobs?: Record<string, JobHandler>;
+  /**
+   * Functions other plugins may call, by name, through `bot.plugin(id)`. They run as this plugin, and callers
+   * always get a promise. Exchange data only: no functions in or out (one would outlive its plugin's stop), and
+   * no object you go on changing (it's shared, not copied). One that can be slow should take an AbortSignal.
+   */
+  exports?: { [name: string]: (...args: never[]) => unknown };
+};
+
+/** Another plugin's functions, as `bot.plugin` gives them: each returns a promise. */
+export type PluginExports<T> = {
+  readonly [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
 };
 
 /**
@@ -484,8 +496,20 @@ export type BotAPI = {
   store: Store;
   /** Logger labelled as this plugin in the log channel. */
   log: Logger;
+  /**
+   * The functions of a plugin this one requires (`"bitbot": { "requires": { "economy": "^1.2" } }`, by the id
+   * it declares): `bot.plugin<EconomyApi>('economy').pay(user, 50)`. It's running for as long as this plugin
+   * is. Call it from `setup` on: in the factory, the other plugin's own setup may not have run yet. Throws for a
+   * plugin that isn't in `requires`.
+   */
+  plugin: <T extends object = Record<string, (...args: unknown[]) => unknown>>(id: string) => PluginExports<T>;
   /** Scheduled jobs: stored, so they survive restarts (see Jobs, and `jobs` on Plugin). */
   jobs: Jobs;
+  /**
+   * Whether this plugin is on in a guild (a server can switch a plugin off, itself or one it requires). Commands,
+   * events and jobs with a `guildId` are taken care of; ask in your own timers and loops. True for null (a DM).
+   */
+  isEnabledIn: (guildId: string | null | undefined) => boolean;
   /**
    * "Out of time, drop it." Aborted when the plugin's time is up: at shutdown (before `stop` runs), at the
    * end of a soft stop's grace (after `stop` finished, or 30 s), at once on a forced stop, or when its load

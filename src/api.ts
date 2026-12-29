@@ -8,8 +8,10 @@ import { audit } from './audit.js';
 import { type PluginLoad, PluginStoppedError, runAs } from './guard.js';
 import { botInviteUrl } from './invite.js';
 import { jobsFor } from './jobs.js';
-import type { BotAPI, Command } from './plugin.js';
+import type { BotAPI, Command, PluginExports } from './plugin.js';
+import { exportsFor } from './requires.js';
 import { onReactions, sameEmoji } from './reactions.js';
+import { offIn } from './rules.js';
 import { configFor } from './settings.js';
 import { createStore, type Store } from './store.js';
 import { API_VERSION } from './version.js';
@@ -43,7 +45,13 @@ export function botApiFor(path: string, id: string, load: PluginLoad): BotAPI {
     config: { get: open(config.get) as BotAPI['config']['get'] },
     store: closing(createStore(scope), open),
     log: createLogger(path, 'plugin'),
+    plugin: open(<T extends object>(wanted: string) => {
+      const provider = load.uses.get(wanted);
+      if (!provider) throw new Error(`"${wanted}" isn't in this plugin's package.json ("bitbot": { "requires": { … } })`);
+      return exportsFor(provider, load, wanted) as PluginExports<T>;
+    }) as BotAPI['plugin'],
     jobs: { schedule: open(jobs.schedule), cancel: open(jobs.cancel), get: open(jobs.get), list: open(jobs.list) },
+    isEnabledIn: open((guildId) => !offIn(load, guildId)),
     signal: load.signal,
     audit: open((entry) => audit(scope, entry)),
     fluxer,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkApiVersion, checkFluxerRange, validFluxerRange } from '../src/version.js';
+import { checkApiVersion, checkFluxerRange, validDeclaredRange } from '../src/version.js';
 
 test('compatible: same major, plugin minor not newer than the bot', () => {
   assert.deepEqual(checkApiVersion('1.0', '1.0'), { status: 'ok' });
@@ -76,9 +76,9 @@ test("fluxer.js range: refused when the bot can't read its own fluxer.js version
 
 test('fluxer.js range: long ranges, backticks and line breaks are refused', () => {
   for (const bad of [`3 || ${'3.0.0 || '.repeat(10)}3`, '3`', '3\n|| 4', '3\u2028']) {
-    assert.ok(!validFluxerRange(bad), JSON.stringify(bad));
+    assert.ok(!validDeclaredRange(bad), JSON.stringify(bad));
   }
-  assert.ok(validFluxerRange('>=3.4 <5'));
+  assert.ok(validDeclaredRange('>=3.4 <5'));
 });
 
 test("the bot's own fluxer.js version is a valid semver version", async () => {

@@ -1,8 +1,9 @@
-import type { Guild, GuildMember, PermissionString } from '@fluxerjs/core';
+import type { Channel, Guild, GuildMember, PermissionString } from '@fluxerjs/core';
 import type { Caller } from './context.js';
 import { needsGuild } from './options.js';
 import { type BotCommand, requiredRolesOf } from './registry.js';
 import { rolesOf } from './roles.js';
+import { decide, EVERYONE, EVERYWHERE, hasRules, offIn, type Principal, type Rule, type Target } from './rules.js';
 
 // Labels as Fluxer's UI shows them (en-US), so users can find the toggle.
 // Source: fluxerapp/fluxer fluxer_app/src/features/permissions/utils/PermissionLabelDescriptors.ts
@@ -53,10 +54,12 @@ export const permissionLabel = (name: PermissionString) => LABELS[name] ?? name.
  *   1. Bot roles   — the command's requiredRole (inherited from its group): root, admin, or a role a
  *                    plugin defines. From permissions.yaml (roles.ts); root holds every role.
  *   2. Guild scope — commands with `guildOnly`, `userPermissions` or a member/channel/role option don't run in DMs.
- *   3. Guild perms — Fluxer's own permissions for the caller and the bot in that channel (roles +
+ *   3. Guild rules — what the people who run the guild decided (rules.ts), for everyday commands: is its plugin on
+ *                    here (root too), may it be used in this channel, may this member use it. root skips the rules.
+ *   4. Guild perms — Fluxer's own permissions for the caller and the bot in that channel (roles +
  *                    channel overwrites; guild owner and Administrator pass everything). root skips the
- *                    caller's check (root can do anything); the bot's own permissions are always checked.
- * Later: per-guild rules (grant/restrict commands by role, user or channel), after step 1.
+ *                    caller's check (root can do anything), and a rule can lift it; the bot's own permissions are
+ *                    always checked.
  */
 
 /**
@@ -69,19 +72,134 @@ export function permissionsIn(member: GuildMember, guild: Guild, channelId: stri
   return channel ? member.permissionsIn(channel) : member.permissions;
 }
 
+/** An everyday command: guild rules apply to it. Not one needing a bot role, nor `!community` (no locking yourself out). */
+export const everyday = (c: BotCommand) => requiredRolesOf(c).length === 0 && !/^community( |$)/.test(c.name);
+
+/** What a rule about `command` may name, most specific first: itself, its group, its plugin. */
+export function targetsOf(command: BotCommand): Target[] {
+  const words = command.name.split(' ');
+  const targets: Target[] = words.map((_, i) => ({ type: 'command', name: words.slice(0, words.length - i).join(' ') }));
+  if (command.load) targets.push({ type: 'plugin', name: command.load.id });
+  return targets;
+}
+
+/** Is this everyday command's plugin off in the guild? */
+export const commandOff = (command: BotCommand, guildId: string | null) =>
+  !!command.load && everyday(command) && offIn(command.load, guildId);
+
 /**
- * Why the caller can't run `command` here, as a reply; null when they can. Uses the caller's guild and
- * member lookups, so a command run right after shares them.
+ * `say`: the refusal, or null for silence (its plugin is off here, or rules keep it out of this channel). `by`: the
+ * rule that decided who may use it, or where.
  */
-export async function checkAccess(caller: Caller, command: BotCommand): Promise<string | null> {
+export type Access =
+  | { ok: true; by?: Rule }
+  | { ok: false; why: 'role' | 'guild' | 'off' | 'where' | 'who' | 'permissions'; say: string | null; by?: Rule };
+
+type Lookup = { channel?: Promise<Channel>; places?: Promise<Principal[][]> };
+/** Per caller, so checking many commands (help) looks the channel up once. */
+const lookups = new WeakMap<Caller, Lookup>();
+const lookupsOf = (caller: Caller) => {
+  let found = lookups.get(caller);
+  if (!found) lookups.set(caller, (found = {}));
+  return found;
+};
+
+/**
+ * The channel itself, from the cache, else the API. If it can't be resolved, throws rather than letting the
+ * caller fall back to something wider (guild-wide permissions, or no rules).
+ */
+const channelOf = (caller: Caller): Promise<Channel> =>
+  (lookupsOf(caller).channel ??= (async () => {
+    const guild = await caller.guild();
+    const channel =
+      guild?.channels.get(caller.channelId) ?? (await caller.client.channels.resolve(caller.channelId).catch(() => null)) ?? null;
+    if (!channel) throw new Error(`Couldn't load channel ${caller.channelId} to check permissions`);
+    return channel;
+  })());
+
+/** Where the caller is, most specific first: the thread, its channel, the category, everywhere. */
+const placesOf = (caller: Caller): Promise<Principal[][]> =>
+  (lookupsOf(caller).places ??= (async () => {
+    const here = await channelOf(caller);
+    const steps: Principal[][] = [[{ type: 'channel', id: here.id }]];
+    let channel = here as Channel & { parentId?: string | null };
+    if (channel.isThread() && channel.parentId) {
+      const guild = await caller.guild();
+      const parent = guild?.channels.get(channel.parentId) ?? (await caller.client.channels.resolve(channel.parentId).catch(() => null));
+      if (!parent) throw new Error(`Couldn't load channel ${channel.parentId} to check this server's rules`);
+      steps.push([{ type: 'channel', id: parent.id }]);
+      channel = parent as typeof channel;
+    }
+    if (channel.parentId) steps.push([{ type: 'category', id: channel.parentId }]);
+    return [...steps, [EVERYWHERE]];
+  })());
+
+async function memberOf(caller: Caller): Promise<GuildMember> {
+  const member = await caller.member();
+  if (!member) throw new Error(`Couldn't load member ${caller.user.id} to check permissions`);
+  return member;
+}
+
+/**
+ * May the caller run `command` here? Uses the caller's guild and member lookups, so a command run right after
+ * shares them. Throws if something it needs can't be loaded: the command then doesn't run.
+ */
+export async function checkAccess(caller: Caller, command: BotCommand): Promise<Access> {
   const held = await rolesOf(caller.user);
   const root = held.has('root');
   const missingRole = root ? undefined : requiredRolesOf(command).find((r) => !held.has(r));
-  if (missingRole) return `🔒 Only ${roleLabel(missingRole)} can use this.`;
-  if ((command.guildOnly || command.userPermissions?.length || needsGuild(command.options)) && !caller.guildId)
-    return '🔒 This only works in a server.';
-  const missing = await findMissingPermissions(caller, root ? { ...command, userPermissions: [] } : command);
-  return missingPermissionsReply(missing);
+  if (missingRole) return { ok: false, why: 'role', say: `🔒 Only ${roleLabel(missingRole)} can use this.` };
+  const { guildId } = caller;
+  if ((command.guildOnly || command.userPermissions?.length || needsGuild(command.options)) && !guildId)
+    return { ok: false, why: 'guild', say: '🔒 This only works in a server.' };
+
+  let by: Rule | undefined;
+  let lifted: ReadonlySet<PermissionString> = new Set();
+  if (guildId && everyday(command)) {
+    if (commandOff(command, guildId)) return { ok: false, why: 'off', say: null };
+    const targets = targetsOf(command);
+    if (!root && hasRules(guildId, targets, ['channel', 'category', 'everywhere'])) {
+      const where = decide(guildId, targets, await placesOf(caller));
+      if (where?.rule.effect === 'deny') return { ok: false, why: 'where', say: null, by: where.rule };
+      by = where?.rule;
+    }
+    if (!root && hasRules(guildId, targets, ['user', 'role', 'everyone'])) {
+      const roles = hasRules(guildId, targets, ['role']) ? [...(await memberOf(caller)).roles.roleIds] : [];
+      const steps: Principal[][] = [
+        [{ type: 'user', id: caller.user.id }],
+        roles.map((id): Principal => ({ type: 'role', id })),
+        [EVERYONE],
+      ];
+      const who = decide(guildId, targets, steps);
+      if (who?.rule.effect === 'deny')
+        return { ok: false, why: 'who', say: "🔒 This server's rules don't let you use this.", by: who.rule };
+      if (who) {
+        by = who.rule;
+        lifted = who.grants;
+      }
+    }
+  }
+  const missing = await findMissingPermissions(caller, {
+    ...command,
+    userPermissions: root ? [] : command.userPermissions?.filter((p) => !lifted.has(p)),
+  });
+  const say = missingPermissionsReply(missing);
+  return say === null ? { ok: true, by } : { ok: false, why: 'permissions', say, by };
+}
+
+/**
+ * Of these commands, the ones the caller can use here (whatever the bot itself lacks), and, if there are none,
+ * why not: the first refusal with something to say.
+ */
+export async function usable(caller: Caller, list: BotCommand[]): Promise<{ list: BotCommand[]; say: string | null }> {
+  const ok: BotCommand[] = [];
+  let say: string | null = null;
+  for (const c of list) {
+    const access = await checkAccess(caller, { ...c, botPermissions: [] });
+    if (access.ok) ok.push(c);
+    else say ??= access.say;
+  }
+  return { list: ok, say };
 }
 
 /** "bot root", "bot admins", or "the bot role **x**". */
@@ -100,31 +218,17 @@ async function findMissingPermissions(caller: Caller, command: BotCommand) {
   // A guild message whose guild can't be loaded: the permissions can't be checked, so don't run it.
   if (!guild) throw new Error(`Couldn't load guild ${caller.guildId} to check permissions`);
 
-  // The channel itself, so its overwrites count: from the cache, else the API. If it can't be resolved,
-  // refuse rather than fall back to guild-wide permissions, which would ignore a channel-level deny.
-  let channel: Parameters<GuildMember['permissionsIn']>[0] | null = null;
-  const resolveChannel = async () => {
-    channel ??= (guild.channels.get(caller.channelId) ??
-      (await caller.client.channels.resolve(caller.channelId).catch(() => null))) as typeof channel;
-    if (!channel) throw new Error(`Couldn't load channel ${caller.channelId} to check permissions`);
-    return channel;
-  };
   const check = async (getMember: () => Promise<GuildMember>, wanted: PermissionString[] = []) => {
     if (wanted.length === 0) return [];
-    const perms = (await getMember()).permissionsIn(await resolveChannel());
+    const perms = (await getMember()).permissionsIn((await channelOf(caller)) as Parameters<GuildMember['permissionsIn']>[0]);
     return wanted.filter((p) => !perms.has(p));
   };
 
   missing.bot = await check(async () => guild.members.me ?? guild.members.fetchMe(), command.botPermissions);
-  missing.user = await check(async () => {
-    const member = await caller.member();
-    if (!member) throw new Error(`Couldn't load member ${caller.user.id} to check permissions`);
-    return member;
-  }, command.userPermissions);
+  missing.user = await check(() => memberOf(caller), command.userPermissions);
   return missing;
 }
 
-/** The API rejected a request because the bot lacks a permission. */
 /** The API refused for lack of a permission (403). */
 export function isMissingPermissionsError(error: unknown): boolean {
   const e = error as { statusCode?: number; code?: string };

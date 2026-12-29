@@ -52,7 +52,7 @@ export function checkFluxerRange(range: string | undefined, installed = build.fl
   if (range === undefined) {
     return { status: 'incompatible', reason: 'doesn\'t declare the fluxer.js versions it works with ("bitbot": { "fluxer": "3" })' };
   }
-  if (!validFluxerRange(range)) return { status: 'incompatible', reason: "doesn't declare a valid fluxer.js version range" };
+  if (!validDeclaredRange(range)) return { status: 'incompatible', reason: "doesn't declare a valid fluxer.js version range" };
   if (valid(installed) === null) {
     return {
       status: 'incompatible',
@@ -65,6 +65,6 @@ export function checkFluxerRange(range: string | undefined, installed = build.fl
   return { status: 'ok' };
 }
 
-/** A fluxer.js range a plugin may declare: a valid semver range, short, on one line, without backticks. */
-export const validFluxerRange = (range: string) =>
+/** A version range a plugin may declare (fluxer.js's, or a plugin's it requires): a valid semver range, short, on one line, without backticks. */
+export const validDeclaredRange = (range: string) =>
   range.length <= FLUXER_RANGE_MAX && !/[\p{Cc}\u2028\u2029`]/u.test(range) && validRange(range) !== null;

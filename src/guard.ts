@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { EventEmitter } from 'node:events';
+import { Events } from '@fluxerjs/core';
 import { createLogger } from './logger.js';
+import { anyOff, offIn } from './rules.js';
 
 /*
  * Which plugin is running, and keeping one plugin's mistakes from taking down the bot or the others.
@@ -30,6 +32,16 @@ export class PluginLoad {
   stopping = false;
   /** Over: its `bot` object refuses calls, listeners can't be attached. */
   closed = false;
+  /** Its setup has run (or was given up on): plugins that require it may load. */
+  ready = false;
+  /** Its stop has begun: the plugins that use it are being stopped first (loader.ts). It still works for them. */
+  leaving = false;
+  /** Its stop hook has run at shutdown: other plugins' calls are refused. */
+  finished = false;
+  /** The functions it offers other plugins (requires.ts). */
+  exports: Record<string, (...args: never[]) => unknown> = {};
+  /** The loads it uses, by the id it requires them as. Settled when it loads. */
+  uses = new Map<string, PluginLoad>();
   /** The leftover-code warning was given (once per stop). */
   warned = false;
   /** Listeners it attached to a guarded emitter (the client), until they're removed or fire once. */
@@ -37,7 +49,11 @@ export class PluginLoad {
   /** Its commands (and async event handlers) running now, and who waits for them to end. */
   runs = 0;
   private idle: (() => void)[] = [];
-  constructor(readonly path: string) {}
+  /** `id`: the plugin id guild rules know it by. Follows an id change while it's still running (plugin-ids.ts). */
+  constructor(
+    readonly path: string,
+    public id = path,
+  ) {}
   get signal() {
     return this.controller.signal;
   }
@@ -84,10 +100,10 @@ const loads = new Map<string, PluginLoad>();
 const context = new AsyncLocalStorage<PluginLoad>();
 
 /** A new load of plugin `path`. An earlier load is closed and its signal aborted: that load is over. */
-export function newLoad(path: string): PluginLoad {
+export function newLoad(path: string, id?: string): PluginLoad {
   const earlier = loads.get(path);
   if (earlier) closeLoad(earlier, 'the plugin is being loaded again');
-  const load = new PluginLoad(path);
+  const load = new PluginLoad(path, id);
   loads.set(path, load);
   return load;
 }
@@ -207,12 +223,38 @@ const ONCE = new Set(['once', 'prependOnceListener']);
 const REMOVE = ['off', 'removeListener'] as const;
 type Listener = (...args: unknown[]) => unknown;
 
+/** About the bot being in a guild, not about activity there: delivered even where the plugin is off, since nothing replays them. */
+const LIFECYCLE = new Set<string | symbol>([Events.GuildCreate, Events.GuildAvailable, Events.GuildUnavailable, Events.GuildDelete]);
+
+/** The guild an event is from, if its payload clearly names one. */
+export function eventGuild(event: string | symbol, args: unknown[]): string | null {
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  try {
+    if (event === Events.GuildRoleDelete) return text(args[1]);
+    if (event === Events.GuildUpdate) return text((args[1] as { id?: unknown } | null)?.id);
+    // The newest state is the last argument (an update's first may be null).
+    for (const arg of [...args].reverse()) {
+      if (typeof arg !== 'object' || arg === null) continue;
+      const p = arg as { guildId?: unknown; guild_id?: unknown; guild?: { id?: unknown } | null; reaction?: { guildId?: unknown } | null };
+      const found = text(p.guildId) ?? text(p.guild_id) ?? text(p.guild?.id) ?? text(p.reaction?.guildId);
+      if (found) return found;
+    }
+  } catch {
+    // A getter that throws: unclear, so it's delivered.
+  }
+  return null;
+}
+
+/** Is this event from a guild where the plugin is off? */
+const dropped = (load: PluginLoad, event: string | symbol, args: unknown[]) =>
+  anyOff() && !LIFECYCLE.has(event) && offIn(load, eventGuild(event, args));
+
 /**
  * Wrap every listener a plugin attaches to `emitter` (the client): a throw or rejection is logged under the
  * plugin's name, and the other listeners for that event still run. Each is recorded under the plugin's
  * load, so a stop can take them all off (removeListeners); a closed load can't attach new ones. Patches the
  * instance's own methods, so the class is untouched; core listeners (attached outside any plugin) are left
- * as they are.
+ * as they are. Events from a guild where the plugin is off don't reach it.
  */
 export function guardListeners(emitter: EventEmitter) {
   /**
@@ -236,9 +278,18 @@ export function guardListeners(emitter: EventEmitter) {
       if (isStoppedRefusal(error)) return;
       createLogger(load.path, 'plugin').error(`Listener for "${String(event)}" failed`, error);
     };
+    let fired = false;
     const guarded: Listener = function (this: unknown, ...args) {
-      if (once) rec.release();
       if (load.closed) return; // removed at the stop; this is a call already under way
+      if (dropped(load, event, args)) return;
+      if (once) {
+        // Ours to take off, at the first event it gets (Node's `once` would be used up by a dropped one).
+        // Before the call, as Node does: one that emits the same event doesn't run twice.
+        if (fired) return;
+        fired = true;
+        rec.release();
+        detach.call(emitter, event, guarded);
+      }
       return runAs(load, () => {
         try {
           const result = fn.apply(this, args);
@@ -269,6 +320,8 @@ export function guardListeners(emitter: EventEmitter) {
   };
   const records = new WeakMap<Listener, { release: () => void }>();
 
+  const detach = target.removeListener!;
+  const plain = { on: target.on!, prependListener: target.prependListener! };
   for (const name of ADD) {
     const original = target[name]!;
     target[name] = function (this: unknown, event, fn) {
@@ -280,7 +333,9 @@ export function guardListeners(emitter: EventEmitter) {
       if (load.closed) throw new PluginStoppedError(load);
       inside++;
       try {
-        return original.call(this, event, wrap(load, event, fn, ONCE.has(name)));
+        // A `once` is attached as a plain listener that takes itself off (see wrap).
+        const attach = name === 'once' ? plain.on : name === 'prependOnceListener' ? plain.prependListener : original;
+        return attach.call(this, event, wrap(load, event, fn, ONCE.has(name)));
       } finally {
         inside--;
       }

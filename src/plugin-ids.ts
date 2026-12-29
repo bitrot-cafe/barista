@@ -21,14 +21,17 @@ import {
   setProtected,
   type PluginFolder,
 } from './repos.js';
+import { countsFor, moveRules } from './rules.js';
 import { configFileName, forgetSettings } from './settings.js';
+import { dependentsOf, uncleanText } from './requires.js';
 import { code } from './text.js';
 
 /*
  * Custom plugin ids (0.6.7). Every plugin has an id in use: the one root gave it (plugin_ids, applied at the
  * folder scan), else the one it declares. It keys the plugin's settings, store, config file, help, audit
  * source and protection. Changing it moves nothing: what was stored under the old id stays there, and
- * switching back brings it back. Protection follows the plugin (root's rule about it, not data).
+ * switching back brings it back. Protection follows the plugin (root's rule about it, not data), and so do the
+ * guilds' decisions about it: their off switches and rules move with it.
  */
 
 const log = createLogger('root');
@@ -92,6 +95,11 @@ async function describeChange(folder: PluginFolder, from: string, to: string, pr
   if (missing) lines.push(`⚠️ Under ${code(to)} it lacks settings: it stops now and won't start until they're set. ${missing}`);
   if (left.protected && !found.protected) lines.push(`🛡️ ${code(from)} is protected: ${code(to)} gets protected too.`);
   else if (found.protected && !left.protected) lines.push(`🛡️ ${code(to)} is protected: the plugin becomes protected.`);
+  const rules = countsFor(from);
+  if (rules.off || rules.rules)
+    lines.push(`• Servers' own decisions follow it: off in ${rules.off} server(s), ${rules.rules} rule(s) about it.`);
+  const users = dependentsOf(folder.path).map((p) => code(p.path));
+  if (users.length) lines.push(`• ${users.join(', ')} ${users.length > 1 ? 'use' : 'uses'} it: stopped and started again with it.`);
   return lines.join('\n');
 }
 
@@ -130,10 +138,13 @@ export const idCommand: Command = {
         return ctx.reply(
           `${code(path)} isn't on disk; \`${ctx.prefix}root plugins id ${path} --declared\` frees its id ${code(ids.get(path)!)}.`,
         );
+      const { off, rules } = countsFor(ids.get(path)!);
       await setPluginId(path, null, who(ctx));
       await record(ctx, 'plugin.id', path, { from: ids.get(path), to: null });
       log.notice(`Custom id ${ids.get(path)} of ${path} (not on disk) cleared by ${who(ctx)}`);
-      return ctx.reply(`Freed the id ${code(ids.get(path)!)} (it was set for ${code(path)}).`);
+      return ctx.reply(
+        `Freed the id ${code(ids.get(path)!)} (it was set for ${code(path)}).${off || rules ? ` ${off} server(s) had it off and ${rules} rule(s) name it: those stay under that id.` : ''}`,
+      );
     }
     const from = folder.id;
     const declared = folder.meta?.declaredId ?? folder.meta?.id ?? folder.id;
@@ -158,7 +169,9 @@ export const idCommand: Command = {
     if (late) return second.prompt.edit({ content: `Not changed: ${late}.` });
 
     // The database first: if the bot dies now, it starts under the new id.
-    await setPluginId(path, to === declared ? null : to, who(ctx));
+    // What servers decided about it moves in the same step.
+    const load = plugins.find((p) => p.path === path)?.load;
+    await moveRules({ from, to, by: who(ctx), load }, (conn) => setPluginId(path, to === declared ? null : to, who(ctx), conn));
     // Protection is root's rule about the plugin: it follows. (The old id stays protected too.)
     if ((await protectedIds()).has(from)) await setProtected(to, who(ctx));
     await record(ctx, 'plugin.id', path, { from, to });
@@ -167,10 +180,12 @@ export const idCommand: Command = {
     const moved = await findPlugin(path, undefined, ctx.prefix);
     const loaded = plugins.some((p) => p.path === path);
     let note = '';
+    let othersNote = '';
     if (loaded) {
       await second.prompt.edit({ content: `Restarting ${code(path)} under ${code(to)}: stopping it first…` });
-      const { problem: unclean } = await unloadPlugin(path);
+      const { problem: unclean, unclean: others } = await unloadPlugin(path);
       if (unclean) note = ` ${stoppedText(path, unclean, ctx.prefix)}`;
+      othersNote = uncleanText(others, ctx.prefix);
     }
     // Its settings under the old id are no longer its own (unless another plugin uses that id).
     if (!plugins.some((p) => p.meta.id === from)) forgetSettings(from);
@@ -181,6 +196,6 @@ export const idCommand: Command = {
       // Not running (stopped, or waiting): its settings, under the new id, stay editable.
       await declareSettings(moved.meta, path);
     }
-    return second.prompt.edit({ content: `${code(path)} now runs under ${code(to)}.${note}` });
+    return second.prompt.edit({ content: `${code(path)} now runs under ${code(to)}.${note}${othersNote}` });
   },
 };

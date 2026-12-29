@@ -349,7 +349,7 @@ async function toValue(o: CommandOption, text: string | boolean, where: Where): 
  * The guild's items matching `wanted`: from the cache, else fetched (the cache may not hold them all).
  * Only this guild's items are searched, so an ID from another guild isn't found.
  */
-async function inGuild<T>(cached: T[], fetch: () => Promise<T[]>, wanted: (item: T) => boolean) {
+export async function inGuild<T>(cached: T[], fetch: () => Promise<T[]>, wanted: (item: T) => boolean) {
   const hits = cached.filter(wanted);
   if (hits.length) return hits;
   return (await fetch().catch(() => [] as T[])).filter(wanted);

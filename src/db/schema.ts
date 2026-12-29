@@ -143,6 +143,30 @@ export type PluginApprovalsTable = {
   approved_by: string | null;
 };
 
+/** Plugins a guild switched off (0006), by id (bitbot.id). A row means off. */
+export type GuildPluginsOffTable = {
+  guild_id: string;
+  plugin_id: string;
+  updated_at: string;
+  updated_by: string | null;
+};
+
+/** A guild's rules on who may use a command or a plugin, and where (0006, rules.ts). */
+export type GuildRulesTable = {
+  guild_id: string;
+  target_type: 'command' | 'plugin';
+  /** A command's full name, or a plugin's id. */
+  target: string;
+  principal_type: 'user' | 'role' | 'everyone' | 'channel' | 'category' | 'everywhere';
+  /** '' for everyone and everywhere. */
+  principal_id: string;
+  effect: 'allow' | 'deny';
+  /** JSON list: the permissions a user or role allow lifts. */
+  grants: string;
+  updated_at: string;
+  updated_by: string | null;
+};
+
 export type Database = {
   settings: SettingsTable;
   kv: KvTable;
@@ -154,6 +178,8 @@ export type Database = {
   plugin_approvals: PluginApprovalsTable;
   plugins_protected: PluginsProtectedTable;
   plugin_ids: PluginIdsTable;
+  guild_plugins_off: GuildPluginsOffTable;
+  guild_rules: GuildRulesTable;
 };
 
 /** Tables holding data (copied by db:copy), in dependency order. */
@@ -168,4 +194,6 @@ export const DATA_TABLES = [
   'plugin_approvals',
   'plugins_protected',
   'plugin_ids',
+  'guild_plugins_off',
+  'guild_rules',
 ] as const satisfies readonly (keyof Database)[];

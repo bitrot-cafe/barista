@@ -7,6 +7,7 @@ import { type PluginLoad, runAs, runSignal } from './guard.js';
 import { createLogger, type Logger } from './logger.js';
 import type { Job, JobHandler, JobInfo, JobOptions } from './plugin.js';
 import type { Json } from './store.js';
+import { offIn } from './rules.js';
 import { timeZoneName } from './settings.js';
 
 /*
@@ -276,6 +277,9 @@ const once = (owner: Owner, kind: string, warn: () => void) => {
 const runnable = (owner: Owner | undefined): owner is Owner =>
   !!owner && started && owner.ready && !owner.load.stopping && !owner.load.signal.aborted && owners.get(owner.id) === owner;
 
+/** Its guild has the plugin off: it waits, as if the plugin were stopped there (on again: rearmJobs). */
+const held = (owner: Owner, e: Entry) => offIn(owner.load, e.guildId);
+
 /** One timer, for the soonest job that could run now. */
 function arm() {
   clearTimeout(timer);
@@ -285,12 +289,16 @@ function arm() {
   for (const e of entries.values()) {
     if (e.state !== 'idle' || e.due >= soonest) continue;
     const owner = owners.get(e.owner);
-    if (runnable(owner) && owner.handlers[e.name]) soonest = e.due;
+    // A held one left in would fire the timer over and over.
+    if (runnable(owner) && owner.handlers[e.name] && !held(owner, e)) soonest = e.due;
   }
   if (soonest === Number.POSITIVE_INFINITY) return;
   timer = setTimeout(tick, Math.min(Math.max(soonest - Date.now(), 0), MAX_TIMER));
   timer.unref();
 }
+
+/** A plugin was switched on in a guild: what waited there may run. */
+export const rearmJobs = () => arm();
 
 /** Queue what's due, start what each plugin has room for. */
 function tick() {
@@ -299,7 +307,7 @@ function tick() {
   const touched = new Set<Owner>();
   for (const e of due) {
     const owner = owners.get(e.owner);
-    if (!runnable(owner) || !owner.handlers[e.name]) continue;
+    if (!runnable(owner) || !owner.handlers[e.name] || held(owner, e)) continue;
     e.state = 'queued';
     e.queuedAt = now;
     owner.queue.push(e);
@@ -325,7 +333,7 @@ function flushSkips(owner: Owner) {
 
 async function start(owner: Owner, e: Entry) {
   const handler = owner.handlers[e.name];
-  if (!runnable(owner) || !handler || entries.get(e.rowKey) !== e) {
+  if (!runnable(owner) || !handler || entries.get(e.rowKey) !== e || held(owner, e)) {
     if (entries.get(e.rowKey) === e) e.state = 'idle';
     return;
   }
@@ -358,8 +366,8 @@ async function start(owner: Owner, e: Entry) {
     owner.running.delete(e);
     return void pumpAndArm(owner);
   }
-  // A stop may have begun during the write: leave the job due, unclaimed.
-  if (!runnable(owner) || entries.get(e.rowKey) !== e) {
+  // A stop may have begun during the write (or its guild switched the plugin off): leave the job due, unclaimed.
+  if (!runnable(owner) || entries.get(e.rowKey) !== e || held(owner, e)) {
     owner.running.delete(e);
     if (entries.get(e.rowKey) !== e) return void pumpAndArm(owner);
     e.attempts--;
@@ -605,6 +613,7 @@ export function jobsOf(id: string) {
       state: e.state,
       runningSince: e.runningSince,
       noHandler: owner ? !owner.handlers[e.name] : false,
+      held: !!owner && held(owner, e),
     }));
 }
 

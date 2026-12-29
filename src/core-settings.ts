@@ -16,7 +16,7 @@ const badPrefix = envPrefix !== undefined && !new RegExp(`^(?:${PREFIX_PATTERN})
 export const coreSettingProblems = defineSettings('core', {
   prefix: {
     type: 'string',
-    description: 'Command prefix (per guild: coming). Mentioning the bot always works too.',
+    description: 'Command prefix. Mentioning the bot always works too.',
     // BITBOT_PREFIX in the environment is the default rather than a pin, so guilds can still choose their own.
     default: badPrefix ? '!' : (envPrefix ?? '!'),
     env: false,
@@ -25,7 +25,8 @@ export const coreSettingProblems = defineSettings('core', {
   },
   cooldown: {
     type: 'number',
-    description: 'Default seconds between uses of a command, per user, for commands that set none. 0: off. Bot root and admins are exempt.',
+    description:
+      'Default seconds between uses of a command, per user, for commands that set none. 0: off. Bot root and admins are exempt. A server can raise it, not lower it.',
     default: 5,
     perGuild: true,
   },
@@ -68,7 +69,7 @@ export const coreSettingProblems = defineSettings('core', {
   timezone: {
     type: 'timezone',
     description:
-      "Time zone for plugins' scheduled jobs (cron) that don't name their own, e.g. Europe/Berlin. A change applies from each job's run after next. Per guild: coming with guild rules.",
+      "Time zone for plugins' scheduled jobs (cron) that don't name their own, e.g. Europe/Berlin. A change applies from each job's run after next.",
     default: 'UTC',
     perGuild: true,
   },
@@ -83,8 +84,12 @@ if (badPrefix) coreSettingProblems.push(`BITBOT_PREFIX: "${envPrefix}" isn't a v
 export const coreSettings = {
   /** The prefix in a guild (its own, else the bot-wide one); bot-wide for DMs. */
   prefix: (guildId?: string | null) => getSetting<string>('core', 'prefix', guildId ?? '') ?? '!',
-  /** Default cooldown (seconds) for commands that set none. */
-  cooldown: (guildId?: string | null) => Math.max(0, getSetting<number>('core', 'cooldown', guildId ?? '') ?? 5),
+  /**
+   * Default cooldown (seconds) for commands that set none. Never below the bot-wide one: every guild shares the
+   * bot's API rate limit.
+   */
+  cooldown: (guildId?: string | null) =>
+    Math.max(0, getSetting<number>('core', 'cooldown') ?? 5, getSetting<number>('core', 'cooldown', guildId ?? '') ?? 5),
   /** What to do with phone punctuation in a command's options (options.ts). */
   punctuation: (guildId?: string | null) => (getSetting<string>('core', 'punctuation', guildId ?? '') ?? 'ask') as 'ask' | 'fix' | 'refuse',
   /** How `admin plugins` shows the available plugins (operate.ts). */

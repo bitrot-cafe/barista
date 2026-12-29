@@ -18,6 +18,7 @@ import { attachLogChannel, checkLogChannel, createLogger, postStartupLog } from 
 import { attachMenus } from './menu.js';
 import { loadJobs, startJobs } from './jobs.js';
 import { prepareRepos } from './repos.js';
+import { loadRules } from './rules.js';
 import { loadApplicationOwner, loadPermissions, setRolesClient } from './roles.js';
 import { loadSettings } from './settings.js';
 import { startStatus } from './status.js';
@@ -102,6 +103,7 @@ try {
   setPoolErrorHandler((error) => log.warn('Database connection error; the pool will reconnect', { error: error.message }));
   const { backend, applied } = await initDb(databaseUrl);
   await loadSettings();
+  await loadRules();
   await loadCooldowns();
   await loadJobs();
   startCooldownPruning();

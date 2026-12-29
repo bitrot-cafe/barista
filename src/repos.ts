@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { build } from './build.js';
 import { appRoot, pluginsDir } from './config.js';
 import { clearCrashes } from './crashes.js';
-import { db } from './db/index.js';
+import { type Db, db } from './db/index.js';
 import { NONE } from './db/schema.js';
 import { runCommand } from './exec.js';
 import { parseLock, type DepsInfo } from './deps.js';
@@ -166,9 +166,9 @@ export async function idHolder(id: string): Promise<string | undefined> {
 }
 
 /** Give plugin `path` the id `id` (null: back to the one it declares). */
-export async function setPluginId(path: string, id: string | null, by: string) {
-  if (id === null) return void (await db().deleteFrom('plugin_ids').where('path', '=', path).execute());
-  await db()
+export async function setPluginId(path: string, id: string | null, by: string, conn: Db = db()) {
+  if (id === null) return void (await conn.deleteFrom('plugin_ids').where('path', '=', path).execute());
+  await conn
     .insertInto('plugin_ids')
     .values({ path, id, set_at: now(), set_by: by })
     .onConflict((oc) => oc.column('path').doUpdateSet({ id, set_at: now(), set_by: by }))

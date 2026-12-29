@@ -7,7 +7,8 @@ import { coreSettings } from './core-settings.js';
 import { aliasesOf, sections, usageLine, whoCanUse } from './help.js';
 import { describeOptions } from './options.js';
 import { clip, code } from './text.js';
-import { checkAccess } from './permissions.js';
+import { communityModule } from './community.js';
+import { commandOff, usable as usableBy } from './permissions.js';
 import type { Command } from './plugin.js';
 import { type BotCommand, commands, modules, mounts, plugins, resolveCommand } from './registry.js';
 import { API_VERSION } from './version.js';
@@ -30,12 +31,11 @@ const help: Command = {
     const prefix = ctx.prefix;
     const line = (c: BotCommand) => usageLine(c, prefix);
     // Only show what the caller can actually use here.
-    const usable = async (list: BotCommand[]) => {
-      const ok: BotCommand[] = [];
-      for (const c of list) if ((await checkAccess(ctx, { ...c, botPermissions: [] })) === null) ok.push(c);
-      return ok;
-    };
-    const all = sections();
+    const usable = async (list: BotCommand[]) => (await usableBy(ctx, list)).list;
+    // A plugin that's off in this server isn't there, for help.
+    const all = sections()
+      .map((s) => ({ ...s, commands: s.commands.filter((c) => !commandOff(c, ctx.guildId)) }))
+      .filter((s) => s.commands.length);
     const embed = new EmbedBuilder();
     const helpUrl = coreSettings.helpUrl();
     if (helpUrl) embed.setURL(helpUrl);
@@ -43,7 +43,8 @@ const help: Command = {
     const words = query ? query.split(/\s+/) : [];
     const [first = ''] = words;
     const name = (first.startsWith(prefix) ? first.slice(prefix.length) : first).toLowerCase();
-    const resolved = name ? resolveCommand(name, words.slice(1)) : null;
+    const found = name ? resolveCommand(name, words.slice(1)) : null;
+    const resolved = found && !commandOff(found.command, ctx.guildId) ? found : null;
     // A plugin by path (gh-bitrotcafe-bitbotplugins/addemote), id (addemote) or title. Ids are unique: duplicates
     // are disabled at load.
     const section = name ? all.find((s) => s.id === name || s.key === name || s.title.toLowerCase() === name) : undefined;
@@ -134,7 +135,7 @@ const about: Command = {
   },
 };
 
-modules.push({ id: 'core', title: 'Core', commands: [help, about] }, rootModule, adminModule);
+modules.push({ id: 'core', title: 'Core', commands: [help, about] }, rootModule, adminModule, communityModule);
 // Aliases aren't keys: lookup finds them, and corePaths includes them, so plugins can't claim them.
 for (const command of modules.flatMap((m) => m.commands)) commands.set(command.name, command);
 // Plugin commands that require root or admin are mounted under these groups (loader.ts).

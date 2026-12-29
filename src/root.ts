@@ -5,8 +5,8 @@ import { approveAndLoad, refusedNote } from './approvals.js';
 import { forgetPlugin, loadLate, STOPPED, timeouts, unloadPlugin } from './loader.js';
 import { confirm } from './confirm.js';
 import { chunk, paginate } from './paginate.js';
-import { approve, depsState, describeDeps, isApproved } from './deps.js';
-import { stateOf, stoppedText } from './operate.js';
+import { approve, type DepsInfo, depsState, describeDeps, isApproved } from './deps.js';
+import { startedEmbed, stateOf, stoppedText } from './operate.js';
 import { settingsChange } from './plugin-config.js';
 import { describeFound, idCommand, idProblem } from './plugin-ids.js';
 import { safeMode, safeModeReason } from './config.js';
@@ -15,7 +15,7 @@ import { usageLine, writeHelpPage } from './help.js';
 import { restart } from './lifecycle.js';
 import { createLogger, isDebug, setDebug } from './logger.js';
 import { permissionLabel } from './permissions.js';
-import type { Command } from './plugin.js';
+import type { Command, CommandContext } from './plugin.js';
 import { disabledPlugins, leaves, plugins, type Module } from './registry.js';
 import {
   abortAdd,
@@ -35,11 +35,14 @@ import {
   removeRepo,
   repoRows,
   setProtected,
+  setStopped,
   stoppedPlugins,
   startAdd,
   type PendingUpdate,
   type PluginFolder,
 } from './repos.js';
+import { brokenByUpdate, needText, planProviders, stopsToo, uncleanText, declaredId, usersOf } from './requires.js';
+import { countsFor } from './rules.js';
 import { describeScope, resolve, scopes, setSetting } from './settings.js';
 import { refreshStatus } from './status.js';
 import { build } from './build.js';
@@ -248,6 +251,26 @@ const pluginsInfo: Command = {
               (deps.info.allowed.length ? ` · install scripts run for ${deps.info.allowed.join(', ')}` : '');
       embed.addFields({ name: 'Dependencies', value });
     }
+    if (meta?.requires)
+      embed.addFields({
+        name: 'Needs',
+        value: Object.entries(meta.requires)
+          .map(([id, range]) => {
+            const by = loaded?.load.uses.get(id);
+            return `${needText(id, range)}${by ? ` · \`${by.path}\`` : ''}`;
+          })
+          .join('\n'),
+      });
+    // Running plugins that use it, and enabled ones that name it but wait.
+    const users = [
+      ...usersOf(folder.path).map((p) => `\`${p.path}\``),
+      ...disabledPlugins
+        .filter((d) => d.waits && meta && Object.hasOwn(d.meta?.requires ?? {}, declaredId(meta)))
+        .map((d) => `\`${d.path}\` (waiting)`),
+    ];
+    const guildsOff = meta ? countsFor(meta.id).off : 0;
+    if (guildsOff) embed.addFields({ name: 'Off in', value: `${guildsOff} server(s), by their own choice` });
+    if (users.length) embed.addFields({ name: 'Needed by', value: clip(users.join(', '), 1024) });
     if (loaded) {
       const all = loaded.commands.flatMap(leaves);
       const perms = [...new Set(all.flatMap((c) => c.botPermissions ?? []))];
@@ -332,6 +355,43 @@ const add: Command = {
   },
 };
 
+/**
+ * Bring up a plugin another one requires, as part of enabling that one (root said yes to both): enable it, or
+ * (`start`) start one an admin stopped. Returns why it isn't running, or null. `stop`: it clashes or can't be
+ * enabled, so the other one shouldn't be either.
+ */
+async function bringUp(
+  ctx: CommandContext,
+  { folder, info, start }: { folder: PluginFolder; info: DepsInfo | null; start: boolean },
+): Promise<{ reason: string; stop?: true } | null> {
+  if (start) {
+    const by = (await stoppedPlugins()).get(folder.path)?.by;
+    if (plugins.some((p) => p.path === folder.path)) return null; // started while the prompt waited
+    await setStopped(folder.path, null);
+    const failed = info ? await approveAndLoad(folder, info, ctx.user, ctx.client) : await loadLate(folder, ctx.client);
+    if (failed?.refused) {
+      await setStopped(folder.path, by ?? who(ctx)); // as in start: a clash leaves it stopped
+      return { reason: failed.reason, stop: true };
+    }
+    log.notice(`Plugin ${folder.path} started by ${who(ctx)}, for one that needs it`);
+    await record(ctx, 'plugin.start', folder.path, failed ? { loaded: false, reason: failed.reason } : { loaded: true });
+    return failed && { reason: failed.reason };
+  }
+  try {
+    await enablePlugin(folder, who(ctx));
+  } catch (error) {
+    return { reason: (error as Error).message, stop: true };
+  }
+  log.notice(`Plugin ${folder.path} enabled by ${who(ctx)}, for one that needs it`);
+  await record(ctx, 'plugin.enable', folder.path);
+  const failed = info ? await approveAndLoad(folder, info, ctx.user, ctx.client) : await loadLate(folder, ctx.client);
+  if (!failed?.refused) return failed && { reason: failed.reason };
+  // A clash: undone, as in enable.
+  await disablePlugin(folder.path).catch(() => {});
+  await record(ctx, 'plugin.disable', folder.path, { reason: failed.reason });
+  return { reason: failed.reason, stop: true };
+}
+
 const enable: Command = {
   name: 'enable',
   description:
@@ -340,7 +400,7 @@ const enable: Command = {
     { name: 'plugin', type: 'string', description: `The plugin (id, folder name or path; see root plugins list)` },
     { name: 'id', type: 'string', required: false, description: 'Run it under this id instead of the one it declares' },
   ],
-  botPermissions: ['AddReactions'],
+  botPermissions: ['AddReactions', 'EmbedLinks'],
   run: async (ctx) => {
     const query = ctx.options.plugin as string;
     let folder: PluginFolder;
@@ -375,14 +435,44 @@ const enable: Command = {
     const deps = await depsState(folder);
     if (deps.state === 'problem') return ctx.reply(`Can't enable \`${folder.path}\`: ${deps.problem}.`);
     const toApprove = deps.state === 'approve' ? deps.info : null;
-    const { ok, prompt } = await confirm(
-      ctx,
-      `Enable \`${folder.path}\`?${idNote}\n${compatList([compatOf(folder)])}\n` +
-        (toApprove
-          ? `${describeDeps(folder.path, toApprove)}\n✅ also approves these dependencies.`
-          : `⚠️ Plugins run with the bot's token and data. Only enable code you trust.`),
-    );
+    // The plugins it requires that aren't enabled yet, or were stopped: offered in the same prompt, each named.
+    const plan = planProviders(folder, folders, await enabledPaths(), new Set((await stoppedPlugins()).keys()));
+    const providers: { folder: PluginFolder; info: DepsInfo | null; start: boolean }[] = [];
+    for (const p of plan.add) {
+      const state = await depsState(p);
+      if (state.state === 'problem') return ctx.reply(`Can't enable \`${folder.path}\`: it needs \`${p.path}\`, and ${state.problem}.`);
+      providers.push({ folder: p, info: state.state === 'approve' ? state.info : null, start: plan.start.has(p.path) });
+    }
+    const approvals = [...providers, { folder, info: toApprove }].flatMap((p) => (p.info ? [describeDeps(p.folder.path, p.info)] : []));
+    const wanting = plan.notes.length ? `\n⚠️ It will wait, not load: ${plan.notes.join('; ')}.` : '';
+    const need = (start: boolean) =>
+      providers
+        .filter((p) => p.start === start)
+        .map((p) => `**\`${p.folder.path}\`**`)
+        .join(', ');
+    const both = `${need(false) && `\nIt needs ${need(false)}: ✅ enables that too.`}${need(true) && `\nIt needs ${need(true)}, now stopped: ✅ starts that too.`}`;
+    const text =
+      `Enable \`${folder.path}\`?${both}${wanting}${idNote}\n${compatList([...providers.map((p) => compatOf(p.folder)), compatOf(folder)])}\n` +
+      (approvals.length
+        ? `${approvals.join('\n')}\n✅ also approves these dependencies.`
+        : `⚠️ Plugins run with the bot's token and data. Only enable code you trust.`);
+    // Everything ✅ agrees to has to be readable: too much for one message is done in steps.
+    if (providers.length && text.length > PROMPT_MAX)
+      return ctx.reply(
+        `\`${folder.path}\` needs plugins that aren't running, and they don't fit in one prompt. Enable or start them first, in this order: ${providers.map((p) => `\`${p.folder.path}\`${p.start ? ' (stopped)' : ''}`).join(', ')}.`,
+      );
+    const { ok, prompt } = await confirm(ctx, text);
     if (!ok) return prompt.edit({ content: 'Cancelled.' });
+    let withIt = '';
+    for (const p of providers) {
+      await prompt.edit({ content: `${p.start ? 'Starting' : 'Enabling'} \`${p.folder.path}\` first…` });
+      const problem = await bringUp(ctx, p);
+      if (problem?.stop)
+        return prompt.edit({ content: `Not enabled: \`${folder.path}\`. It needs \`${p.folder.path}\`: ${problem.reason}.${withIt}` });
+      withIt += problem
+        ? ` \`${p.folder.path}\` is ${p.start ? 'started' : 'enabled'} too, but it didn't load: ${problem.reason}.`
+        : ` \`${p.folder.path}\` is ${p.start ? 'started' : 'enabled'} too.`;
+    }
     // The id first, so it loads under it. Undone below if the enable doesn't stick.
     const before = (await pluginIds()).get(folder.path);
     if (wanted && wanted !== folder.id) {
@@ -419,11 +509,11 @@ const enable: Command = {
         content: `Not enabled: \`${folder.path}\` ${failed.reason.startsWith('the id') ? 'conflicts: ' : 'clashes: '}${failed.reason}.`,
       });
     }
-    await prompt.edit({
-      content: failed
-        ? `Enabled \`${folder.path}\`, but it didn't load: ${failed.reason}`
-        : `Enabled and loaded \`${folder.path}\`. \`${ctx.prefix}help ${folder.id}\` shows its commands.`,
-    });
+    await prompt.edit(
+      failed
+        ? { content: `Enabled \`${folder.path}\`, but it didn't load: ${failed.reason}${withIt ? `.${withIt}` : ''}` }
+        : { content: '', embeds: [startedEmbed('Enabled and loaded', folder, ctx.prefix, withIt.trim())] },
+    );
   },
 };
 
@@ -431,7 +521,7 @@ const approveCmd: Command = {
   name: 'approve',
   description: "Approve an enabled plugin's dependencies (when it's waiting for that), install them, and load it.",
   usage: '<plugin>',
-  botPermissions: ['AddReactions'],
+  botPermissions: ['AddReactions', 'EmbedLinks'],
   run: async (ctx) => {
     const [query] = ctx.args;
     if (!query) return ctx.usage();
@@ -467,11 +557,11 @@ const approveCmd: Command = {
     }
     await prompt.edit({ content: `Installing \`${folder.path}\`…` });
     const failed = await approveAndLoad(folder, deps.info, ctx.user, ctx.client);
-    await prompt.edit({
-      content: failed
-        ? `Approved, but \`${folder.path}\` didn't load: ${failed.reason}${refusedNote(failed)}`
-        : `Approved and loaded \`${folder.path}\`.`,
-    });
+    await prompt.edit(
+      failed
+        ? { content: `Approved, but \`${folder.path}\` didn't load: ${failed.reason}${refusedNote(failed)}` }
+        : { content: '', embeds: [startedEmbed('Approved and loaded', folder, ctx.prefix)] },
+    );
   },
 };
 
@@ -503,7 +593,7 @@ const disable: Command = {
     id ??= loaded?.meta.id;
     const { ok, prompt } = await confirm(
       ctx,
-      `Disable \`${path}\`?${loaded ? ` It stops in every guild${force ? ' at once (**--force**)' : `, with up to ${timeouts.grace / 1000}s to finish what it's doing`}.` : ''}`,
+      `Disable \`${path}\`?${loaded ? ` It stops in every guild${force ? ' at once (**--force**)' : `, with up to ${timeouts.grace / 1000}s to finish what it's doing`}.` : ''}${stopsToo([path])}`,
     );
     if (!ok) return prompt.edit({ content: 'Cancelled.' });
     // The database first: if the bot dies while it winds down, it comes back without it.
@@ -516,9 +606,9 @@ const disable: Command = {
     await record(ctx, 'plugin.disable', path, force ? { force } : undefined);
     if (loaded && !force)
       await prompt.edit({ content: `Disabling \`${path}\`: waiting up to ${timeouts.grace / 1000}s for it to finish…` });
-    const { problem } = await unloadPlugin(path, { force });
+    const { problem, unclean } = await unloadPlugin(path, { force });
     forgetPlugin(path, id);
-    await prompt.edit({ content: stoppedText(path, problem, ctx.prefix, 'Disabled') });
+    await prompt.edit({ content: `${stoppedText(path, problem, ctx.prefix, 'Disabled')}${uncleanText(unclean, ctx.prefix)}` });
   },
 };
 
@@ -549,9 +639,10 @@ function protection(on: boolean): Command {
       }
       await record(ctx, on ? 'plugin.protect' : 'plugin.unprotect', id);
       log.notice(`Plugin ${id} ${on ? 'protected' : 'unprotected'} by ${who(ctx)}`);
+      const guildsOff = countsFor(id).off;
       return ctx.reply(
         on
-          ? `Protected ${code(id)}: only bot root can start, stop or configure it now.`
+          ? `Protected ${code(id)}: only bot root can start, stop or configure it now, or switch it off in a server.${guildsOff ? ` It's still off in ${guildsOff} server(s) that switched it off before.` : ''}`
           : `Unprotected ${code(id)}: bot admins can start, stop and configure it again.`,
       );
     },
@@ -574,7 +665,7 @@ const remove: Command = {
     if (!repo) return ctx.reply(`No managed repo called ${code(name)}. See \`${ctx.prefix}root plugins repos\`.`);
     const { ok, prompt } = await confirm(
       ctx,
-      `Remove **${name}** and its plugins (${repo.plugins.map((p) => `\`${p.path}\``).join(', ') || 'none'})?${force ? ' Running ones are cut off at once (**--force**).' : ''}`,
+      `Remove **${name}** and its plugins (${repo.plugins.map((p) => `\`${p.path}\``).join(', ') || 'none'})?${force ? ' Running ones are cut off at once (**--force**).' : ''}${stopsToo(repo.plugins.map((p) => p.path))}`,
     );
     if (!ok) return prompt.edit({ content: 'Cancelled.' });
     const unclean: string[] = [];
@@ -586,8 +677,9 @@ const remove: Command = {
         paths.map(async (path) => {
           // From the scan: a stopped plugin isn't loaded, but its settings are declared.
           const id = repo.plugins.find((p) => p.path === path)?.id ?? plugins.find((p) => p.path === path)?.meta.id;
-          const { problem } = await unloadPlugin(path, { force });
+          const { problem, unclean: others = [] } = await unloadPlugin(path, { force });
           forgetPlugin(path, id);
+          for (const o of others) unclean.push(`\`${o.path}\` (${o.problem})`);
           if (problem) unclean.push(`\`${path}\` (${problem})`);
         }),
       );
@@ -685,6 +777,12 @@ const update: Command = {
     const depsNote = toApprove.map((p) => describeDeps(p.path, p.deps!)).join('\n');
     const summary = pending.map(describeUpdate).join('\n');
     const settings = await describeSettingsChanges(pending, enabled, ctx.prefix);
+    // Plugins (of any repo) that lose one they require: always shown, it stops them loading.
+    const now = await findPluginFolders();
+    const updated = new Set(pending.map((u) => u.name));
+    const after = [...now.filter((f) => !f.repo || !updated.has(f.repo)), ...pending.flatMap((u) => u.plugins)];
+    const broken = brokenByUpdate(now, after, enabled).join('\n');
+    for (const form of ['full', 'short'] as const) settings[form] = [broken, settings[form]].filter(Boolean).join('\n');
     // Within one message: the commits are cut first. What ✅ approves (the dependencies) and the question stay
     // whole; the settings note stays whole if it fits beside them, else its short form (what blocks loading),
     // else that is cut after the commits.

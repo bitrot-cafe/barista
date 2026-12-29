@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, getEventListeners } from 'node:events';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { type Client, Events, type Message, type MessageSendOptions } from '@fluxerjs/core';
-import { abortLoad, beginStop, guardListeners, newLoad, removeListeners, runAs, runSignal } from '../src/guard.js';
+import { abortAll, abortLoad, beginStop, guardListeners, newLoad, removeListeners, runAs, runSignal } from '../src/guard.js';
 import { confirm as coreConfirm } from '../src/confirm.js';
 import { Engine, menusFor, openMenus } from '../src/menu.js';
 
@@ -86,6 +86,9 @@ function harness({ canReact = true, canManage = true, slowEdits = false } = {}) 
 const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
 };
+
+// A menu left open would keep the process alive until it times out (2 min).
+after(() => abortAll('the tests are over'));
 
 test('confirm: ✅ from the caller confirms; others are ignored; the hint becomes the outcome', async () => {
   const h = harness();

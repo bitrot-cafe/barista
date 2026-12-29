@@ -41,7 +41,17 @@ export type LoadedPlugin = Omit<Plugin, 'commands'> & {
 export const plugins: LoadedPlugin[] = [];
 
 /** Enabled plugins that weren't loaded, and why (shown by !root plugins list). */
-export const disabledPlugins: { path: string; title?: string; reason: string }[] = [];
+export const disabledPlugins: DisabledPlugin[] = [];
+
+/** `waits`: for a plugin it requires; its reason is worked out when read. `stopped`: by an admin. */
+export type DisabledPlugin = {
+  readonly path: string;
+  readonly title?: string;
+  readonly reason: string;
+  meta?: PluginMeta;
+  waits?: true;
+  stopped?: true;
+};
 
 /** The core groups (by role) plugin commands requiring that role are mounted under. Set by commands.ts. */
 export const mounts: Record<string, BotCommand> = {};

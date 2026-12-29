@@ -42,11 +42,9 @@ export function sections(): Section[] {
   ].filter((s) => s.commands.length);
 }
 
-/** Usage lines for a group's subcommands, shown when the group itself is run. */
-export const groupUsage = (group: BotCommand, prefix: string) =>
-  leaves(group)
-    .map((c) => `\`${usageLine(c, prefix)}\` — ${c.description}`)
-    .join('\n');
+/** Usage lines for a group's subcommands (the ones the caller can use), shown when the group itself is run. */
+export const groupUsage = (commands: BotCommand[], prefix: string) =>
+  commands.map((c) => `\`${usageLine(c, prefix)}\` — ${c.description}`).join('\n');
 
 /** "!name <usage>". Pass the prefix of the guild it's shown in; default: the bot-wide prefix. */
 export const usageLine = (c: BotCommand, prefix = coreSettings.prefix()) => {

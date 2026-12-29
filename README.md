@@ -31,13 +31,14 @@ podman compose run --rm bot pnpm add <package>
 
 ## Commands
 
-The prefix is `!` by default (choosing one per guild: coming), and mentioning the bot always works:
+The prefix is `!` by default (each server can choose its own), and mentioning the bot always works:
 `@Bitbot help`. Commands are grouped by who may use them.
 
 | Command | Who | Description |
 | ------- | --- | ----------- |
 | `!help [plugin \| command]` | everyone | What you can use here, or details for a plugin or command |
 | `!about` (also `!version`, `!uptime`) | everyone | Which bitbot this is: version and commit, uptime, guilds, plugins |
+| `!community …` (also `!server`) | Manage community | Run the bot in your server: plugins on or off, who may use what and where, settings (see below) |
 | `!admin config …` | admin | Settings (see below) |
 | `!admin status <text\|reset>` | admin | Set the bot status |
 | `!admin audit [count]` | admin | Who changed what, newest first |
@@ -75,14 +76,45 @@ roles:
   (`core.debug`, `core.help_page_path`) can't be changed by admins.
 - **Quote user IDs** (`"1562…"`): they're too big for YAML numbers. A malformed file stops the bot; a role
   nothing declares gets a warning (likely a typo).
-- Per-guild permissions (which role may use what inside one server) are separate and come later, in the database.
+- What people may do inside one server is separate: the server decides that itself, next.
+
+## Running it in your server: `!community`
+
+For members with **Manage community** (and bot root), in their own server only. It covers *everyday* commands: ones
+that need a bot role (`!admin`, `!root`, some plugin commands) aren't a server's to change.
+
+| Command | What it does |
+|---|---|
+| `!community plugins` | The plugins here, on or off |
+| `!community plugins off\|on <plugin>` | Switch a plugin off in this server: its commands go silent (for root too), it no longer sees what happens here, and its scheduled jobs for this server wait until it's on again |
+| `!community rules [target]` | Every rule, or the ones that decide about one command or plugin |
+| `!community rules allow\|deny <principal> <target>` | Set a rule |
+| `!community rules clear <principal\|all> <target>` | Remove one, or all of a target's |
+| `!community rules check <@user> <#channel> <command>` | May they use it there, and what decides that |
+| `!community config` (`set`, `unset`) | This server's own settings: prefix, time zone, cooldown (not below the bot's), and the plugins' |
+
+- **Target:** a command (`quote add`, or a group, `quote`), or a whole plugin (`plugin:quotes`).
+- **Principal:** who (`@user`, `@role`, `everyone`) or where (`#channel`, a category, `everywhere`). By mention, ID,
+  or name: `role:Emoters`, `channel:emotes`, `"category:Game Night"`.
+- **Who and where are decided separately, and both must pass.** For each, the most specific target with a matching
+  rule decides: the subcommand, its group, its plugin. Within a target: user, then role, then everyone (or thread,
+  channel, category, everywhere). At the same step, deny wins. No rule: the command's own permissions decide.
+- **Allowing a user or role** also lets them past the permissions the command asks for: `allow @Emoters addemote` works
+  without *Create emoji & stickers*. You can only allow what you could do yourself in the whole server, and an allow
+  covers what the command asked for when you set it: if an update asks for more, set it again.
+- Kept out of a channel: the bot says nothing. Not allowed at all: it says so, once a minute.
+- A plugin is also off wherever one it needs is off. A **protected** plugin can only be switched off by root, and only
+  root changes its settings.
+
+Emotes only in one channel: `!community rules deny everywhere addemote`, then `allow #emotes addemote`. Only some people:
+`deny everyone addemote`, then `allow @Emoters addemote`.
 
 ## Settings, secrets and the database
 
 - **Bootstrap settings** are read from the environment at startup and can't be changed from chat: the
   token, `BITBOT_INSTANCE`, `BITBOT_DATABASE_URL`, `BITBOT_PLUGINS_DIR`, `BITBOT_CONFIG_DIR`, `BITBOT_PERMISSIONS_FILE`, `BITBOT_SAFE_MODE`,
   `BITBOT_AUTO_INSTALL_LOCAL_DEPS`. See `.env.example`.
-  `BITBOT_PREFIX` is the default prefix; the prefix itself is a setting (`core.prefix`; per guild: coming).
+  `BITBOT_PREFIX` is the default prefix; the prefix itself is a setting (`core.prefix`; each server can set its own, below).
 - **Everything else is a setting in the database**, changed from chat by bot admins (root-only settings by root):
 
   | Command | What it does |
@@ -92,7 +124,7 @@ roles:
   | `!admin config set <scope> <key> <value>` | Store a setting (logged to the log channel) |
   | `!admin config unset <scope> <key>` | Back to its default |
 
-  Core settings: `prefix`, `cooldown`, `punctuation`, `status`, `log_channel`, `debug` (root),
+  Core settings: `prefix`, `cooldown`, `punctuation`, `timezone`, `status`, `log_channel`, `debug` (root),
   `help_page_path` (root), `help_url`. Plugins declare their own. A core setting can be pinned in the
   environment as `BITBOT_<KEY>` (`BITBOT_LOG_CHANNEL`, `BITBOT_DEBUG`, ...; not `prefix` and `punctuation`):
   that **wins** over the database, and `!admin config` shows it as "env". Plugins never read the environment. `!admin status` and
@@ -158,7 +190,7 @@ available ones on one line) and can:
 | `!admin plugins stop <plugin> [--force]` | After ✅, stop it in every guild until it's started again, without a restart (soft stop, below). One that isn't running is just marked stopped |
 
 A stopped plugin stays enabled and isn't loaded at startup; `disable` clears it. A plugin root protected is
-root's to start, stop and configure (`!admin config set`/`unset` on its settings); its own commands are
+root's to start, stop and configure (`!admin config set`/`unset` on its settings) and to switch off in a server; its own commands are
 unaffected (a plugin makes one root-only with `requiredRole: 'root'`, even inside an admin group). The crash guard always
 *disables* a plugin that keeps crashing the bot, so only root brings it back.
 
@@ -167,9 +199,17 @@ protection. Two plugins that declare the same id can't both be enabled, so root 
 `!root plugins enable <plugin> --id <id>`, or `!root plugins id <plugin> <id>` later. The id stays with the
 plugin across disable, re-enable and repo re-adds; `--declared` goes back to its own. Changing it **moves
 nothing**: what's stored under the old id stays there (switching back brings it back), and under the new id
-the plugin reads whatever is already there, `config/<id>.yaml` included. Protection follows the plugin. The
+the plugin reads whatever is already there, `config/<id>.yaml` included. Protection follows the plugin,
+and so do servers' off switches and rules about it. The
 change prompt lists all of that, and what settings the plugin would lack, before asking twice. Two copies
 of the *same* plugin still clash on their command names.
+
+**Plugins that need other plugins.** A plugin can require others (`root plugins info` shows both directions).
+It loads after them and only runs while they do: if one isn't enabled, is stopped, is the wrong version or
+didn't load, the plugin waits, saying for what, and loads by itself once that one runs. Stopping, disabling or
+removing a plugin stops the ones that need it too (the prompt names them); they come back with it. An admin
+can't stop one that a protected plugin needs. `enable` offers to enable what a plugin needs (or start it,
+if an admin stopped it) in the same prompt, if it's in a repo already added.
 
 **Soft stop.** `stop`, `disable` and `remove` take a running plugin out without restarting the bot:
 1. Its commands and client event listeners are removed at once: nothing new reaches it.
@@ -256,6 +296,7 @@ A plugin is a folder with a `package.json` that has a `"bitbot"` object, and an 
     "roles": ["cool-host"],
     "cooldown": 10,
     "config": { "channel": { "type": "id", "description": "Where to be cool.", "perGuild": true } },
+    "requires": { "economy": "^1.2" },
     "allowScripts": []
   }
 }
@@ -276,6 +317,8 @@ A plugin is a folder with a `package.json` that has a `"bitbot"` object, and an 
   config file, never stored in the database or shown. `required: true`: the plugin doesn't load without a
   value (not with `perGuild`).
 - `requireOneOf`: groups of settings of which at least one must be set, e.g. `[["lastfm_key", "listenbrainz_key"]]`.
+- `requires`: other plugins it uses, by the id they declare, with the versions it works with (a semver range).
+  Leave it out unless it uses one. See "Using another plugin" below.
 - `allowScripts`: dependencies whose install scripts may run. Leave it out unless one really needs it.
 
 **index.ts** default-exports a **factory**; the bot calls it with `bot`, its helper API. A plugin imports
@@ -454,8 +497,34 @@ export default plugin;
   values), backed by the bot's database. `bot.store.guild(guildId)` and `.user(userId)` narrow it.
   `listUsers(prefix)` reads a key from every user at once (for a leaderboard): `bot.store.guild(g).listUsers('score:')`
   returns `{ userId, key, value }` for each user's entries in that guild.
+- **Servers decide who uses your commands** (`!community`). Declare what a command needs in `userPermissions` rather than
+  checking by hand: a server's allow can't lift a check it can't see. Where a server has your plugin off, its commands
+  and that server's events don't reach it (you still hear the bot join and leave servers), and jobs with a `guildId`
+  wait. In your own timers, ask `bot.isEnabledIn(guildId)`. Rules on who and where never filter events.
 - **Dependencies:** list them in `package.json` and commit a `package-lock.json` (npm 7+). Installing
   replaces the folder's `node_modules`, including one you made yourself in `local/`.
+- **Using another plugin:** the provider returns `exports`, functions by name; a plugin that `requires` it calls
+  them through `bot.plugin(id)`:
+  ```ts
+  // economy/index.ts: export the type of what you offer
+  export type EconomyApi = { balance(user: string): Promise<number>; pay(user: string, coins: number): Promise<void> };
+  const plugin: PluginFactory = (bot) => ({ commands: [], exports: { balance, pay } satisfies EconomyApi });
+
+  // casino/index.ts, with "requires": { "economy": "^1.2" } in its package.json
+  import type { EconomyApi } from '../economy/index.js'; // in another repo: copy the type
+  await bot.plugin<EconomyApi>('economy').pay(ctx.user.id, 50);
+  ```
+  - The provider is there for as long as your plugin runs. Call it from `setup` on, not in the factory. Your
+    `stop` can still call it, at shutdown too.
+  - A call always returns a promise, runs as the provider (its errors and crashes are its own; a throw rejects
+    your promise), and is waited for when the provider stops.
+  - Catch the errors you expect (`pay` with too few coins). One you don't catch is logged under the provider,
+    since it was thrown there.
+  - Exchange data only. Functions can't be passed or returned, and an object is shared, not copied, so don't
+    keep changing one you handed over. `ctx.signal` isn't passed on: a function that can be slow should take
+    an `AbortSignal` argument.
+  - The version checked is the provider's `version`: raise its major when a function changes or goes away.
+  - Plugins can't require each other in a circle.
 - **Command names must be unique** across everything the bot loads (see the guardrails above).
 - **Type-checking in a plugin repo:** map `bitbot` to this repo's `src/plugin.ts` and add `@fluxerjs/core`
   as a dev dependency. See bitbot-plugins' `tsconfig.json`.
@@ -463,7 +532,7 @@ export default plugin;
 ### Plugin API versions
 
 The plugin API (the `bot` object and the plugin format) is versioned with the bot itself: its version is
-the bot's `major.minor`, currently **0.8** (`src/version.ts` reads it from `package.json`). From 1.0 on,
+the bot's `major.minor`, currently **0.9** (`src/version.ts` reads it from `package.json`). From 1.0 on,
 a minor release only adds to the API and a new major may break plugins. **While the bot is on 0.x,
 anything can change in any minor release**: plugins are best effort and may need updating. 0.4 changed
 the plugin format (metadata moved into package.json), so 0.3 plugins don't load until updated. 0.5
@@ -472,12 +541,13 @@ replaced `bot.limits` with `bot.resolveLimit`, and took the bot-set `origin` and
 `setup`'s argument to `{ client }`, added `bot.signal`, and made the `fluxer` range required; 0.6.1 added
 typed options (`options`, `ctx.options`, `bot.command`). 0.7 added menus (`ctx.menu` and the one-step
 versions, `bot.onReactions`, `bot.sameEmoji`) and made `ctx.signal` belong to its run. 0.8 added scheduled jobs (`jobs` on a plugin, `bot.jobs`), `store.listUsers` and the
-`timezone` setting type.
+`timezone` setting type. 0.9 added plugins using other plugins (`requires`, `exports`, `bot.plugin`) and
+`bot.isEnabledIn`.
 
 **fluxer.js is a second version, declared separately.** The bot's version covers what the bot owns: the
 context's fields and functions, `bot.*`, the package.json fields, settings and storage. The objects plugins
 get from fluxer.js (`ctx.user`, `ctx.guild()`, the message `reply` returns, `bot.fluxer` itself) follow
-fluxer.js's own versions. So a plugin declares both: `"api": "0.8"` and `"fluxer": "3"`, a semver range
+fluxer.js's own versions. So a plugin declares both: `"api": "0.9"` and `"fluxer": "3"`, a semver range
 (`"3"`, `"3 || 4"`, `">=3.4 <5"`) matched against the fluxer.js the bot runs (`!about` shows it).
 
 When the bot moves to a new fluxer.js major, that's a bot **minor** release: plugins whose range doesn't
