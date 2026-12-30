@@ -326,11 +326,11 @@ test('the crash guard disables a crashing plugin (root re-enables it), it doesn�
   assert.ok(!(await stoppedPlugins()).has('local/bad'));
 });
 
-test('!admin plugins lists the enabled plugins with their state, then the available ones; protected ones are marked', async () => {
+test('!admin plugins list: the enabled plugins with their state, then the available ones; protected ones are marked', async () => {
   await plugin('theta');
   await setProtected('theta', 'root (1)');
   const { ctx, replies } = ctxFor(ADMIN, {});
-  await sub(adminGroup, 'plugins')(ctx);
+  await sub(adminGroup, 'plugins', 'list')(ctx);
   const [title, ...rest] = replies.pop()!.split('\n');
   const description = rest.join('\n');
   assert.match(title!, /^Plugins: \d+ running · 1 waiting · 1 stopped$/);
@@ -345,7 +345,7 @@ test('!admin plugins lists the enabled plugins with their state, then the availa
 
   // brief: the available ones on one line.
   await setSetting('core', 'plugins_list', 'brief', 'root (1)');
-  await sub(adminGroup, 'plugins')(ctx);
+  await sub(adminGroup, 'plugins', 'list')(ctx);
   const brief = replies.pop()!;
   assert.match(brief, /\*\*Available\*\* \(a bot root enables these\): ((🛡️ )?`[^`]+`, )*🛡️ `theta`/);
   assert.ok(!brief.includes('⚪'));

@@ -42,7 +42,7 @@ The prefix is `!` by default (each server can choose its own), and mentioning th
 | `!admin config …` | admin | Settings (see below) |
 | `!admin status <text\|reset>` | admin | Set the bot status |
 | `!admin audit [page]` | admin | Who changed what: the newest 100 entries, 10 a page |
-| `!admin plugins [start\|stop <plugin>]` | admin | Every plugin and its state; start or stop an enabled one (see below) |
+| `!admin plugins` | admin | A menu of the plugins: pick one for its details and to act on it; also `list`, `start`, `stop` (see below) |
 | `!root plugins …` | root | Install, enable, update and remove plugins (see below) |
 | `!root restart` | root | Restart the bot |
 | `!root debug [on\|off]` | root | Debug mode: debug logs, error details in replies, plugin guardrails off |
@@ -183,7 +183,11 @@ As bot root:
 
 `<plugin>` is a path (`gh-bitrotcafe-baristaplugins/whoami`), the plugin's id (`whoami`) or its folder name.
 
-**Root decides what code may run; admins operate it.** Bot admins see every plugin with `!admin plugins`
+**The menu.** `!root plugins` and `!admin plugins` on their own open the same menu: pick a plugin with a reaction, see its
+details, and act on it. It offers what you may do: admins start and stop, root also enables, disables, protects, approves
+dependencies and updates the plugin's repo. Each button runs the typed command, with its checks and its ✅ prompt.
+
+**Root decides what code may run; admins operate it.** Bot admins see every plugin with `!admin plugins list`
 (🟢 running, ⏳ waiting and for what, 🔴 failed and why, ⚫ stopped, ⚪ available; 🛡️ protected; `core.plugins_list` = `brief` puts the
 available ones on one line) and can:
 

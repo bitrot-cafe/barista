@@ -6,6 +6,7 @@ import { coreSettings } from './core-settings.js';
 import { createLogger } from './logger.js';
 import type { Command, CommandContext } from './plugin.js';
 import { entriesOf, labels, listTitle, STATES } from './plugin-list.js';
+import { pluginMenu } from './plugin-menu.js';
 import { plugins } from './registry.js';
 import {
   enabledPaths,
@@ -80,12 +81,14 @@ async function enabledPlugin(ctx: CommandContext, query: string): Promise<Plugin
   return folder;
 }
 
+/** For `!admin plugins stpo x`: said, rather than showing the menu or list as if it worked. */
+const typo = (prefix: string) => `\`${prefix}admin plugins start|stop <plugin>\` starts or stops one.`;
+
 const list: Command = {
   name: 'list',
   description: 'Every plugin by state: running, waiting (and for what), failed (and why), stopped, then the available ones.',
   run: async (ctx) => {
-    // `!admin plugins stpo x` lands here: say so rather than show the list as if it worked.
-    if (ctx.args.length) return ctx.usage(`\`${ctx.prefix}admin plugins start|stop <plugin>\` starts or stops one.`);
+    if (ctx.args.length) return ctx.usage(typo(ctx.prefix));
     const [folders, enabled, prot] = await Promise.all([findPluginFolders(), enabledPlugins(), protectedIds()]);
     const entries = entriesOf(folders, enabled, prot);
     const label = labels(folders);
@@ -262,10 +265,10 @@ export const uncleanStop = (what: string, name: string, problem: string, prefix:
   `Its work may still be running, so it can't start again until the bot restarts: \`${prefix}root restart\``,
 ];
 
-/** `!admin plugins`: the list, and start/stop. */
+/** `!admin plugins`: the menu, the list, and start/stop. */
 export const pluginsGroup: Command = {
   name: 'plugins',
-  description: 'The plugins and their state; start or stop an enabled one.',
-  run: (ctx) => list.run!(ctx),
+  description: 'A menu of the plugins: pick one for its details, and to start or stop it.',
+  run: (ctx) => (ctx.args.length ? ctx.usage(typo(ctx.prefix)) : pluginMenu(ctx)),
   subcommands: [list, start, stop],
 };

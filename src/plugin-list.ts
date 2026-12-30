@@ -1,4 +1,4 @@
-import { safeMode } from './config.js';
+import { safeMode, safeModeReason } from './config.js';
 import { disabledPlugins, plugins } from './registry.js';
 import type { PluginFolder, Stopped } from './repos.js';
 import { clip, plain } from './text.js';
@@ -93,3 +93,15 @@ export function listTitle(entries: Entry[]) {
   });
   return `Plugins: ${counts.join(' · ')}`;
 }
+
+/** The entries of a page under their states' headings (repeated on each page), counted over `all`. `line`: how to show one. */
+export const sections = (page: Entry[], all: Entry[], line: (e: Entry) => string = (e) => e.text): string[] =>
+  STATES.flatMap((s) => {
+    const lines = page.filter((e) => e.state === s.key).map(line);
+    return lines.length ? ['', `**${s.title}** (${all.filter((e) => e.state === s.key).length})`, ...lines] : [];
+  });
+
+/** What safe mode means for the list, if it's on. */
+export const safeModeLine = () =>
+  safeMode &&
+  `**Safe mode** (${safeModeReason}): nothing loads until ${safeModeReason === 'BARISTA_SAFE_MODE=true' ? 'the bot restarts without it' : 'the next restart'}.`;

@@ -1,24 +1,23 @@
-import { EmbedBuilder } from '@fluxerjs/core';
-import { recorder, sourceLabel, whileTyping, who, withEmbeds } from './admin-util.js';
+import { recorder, whileTyping, who, withEmbeds } from './admin-util.js';
 import { CARD_MAX, card, joinLines, type Line, sentence, type Tone } from './card.js';
-import { clip, code, fitLines, fitMessage, oneLine } from './text.js';
+import { clip, code, fitMessage, oneLine } from './text.js';
 import { approveAndLoad, refusedNote } from './approvals.js';
 import { forgetPlugin, loadLate, loadWaiting, unloadPlugin } from './loader.js';
 import { confirm } from './confirm.js';
 import { chunk, paginate } from './paginate.js';
 import { approve, type DepsInfo, depsState, describeDeps, isApproved } from './deps.js';
 import { didNotLoad, graceText, startedCard, stoppedCard } from './operate.js';
-import { emojiOf, entriesOf, labels, listTitle, STATES, type StateKey, stateOf } from './plugin-list.js';
+import { infoEmbed } from './plugin-info.js';
+import { entriesOf, labels, listTitle, safeModeLine, sections, STATES, type StateKey } from './plugin-list.js';
+import { pluginMenu } from './plugin-menu.js';
 import { settingsChange } from './plugin-config.js';
 import { describeFound, idCommand, idProblem } from './plugin-ids.js';
-import { safeMode, safeModeReason } from './config.js';
 import { coreSettings } from './core-settings.js';
-import { usageLine, writeHelpPage } from './help.js';
+import { groupBlocks, writeHelpPage } from './help.js';
 import { restart } from './lifecycle.js';
 import { createLogger, isDebug, setDebug } from './logger.js';
-import { permissionLabel } from './permissions.js';
 import type { Command, CommandContext } from './plugin.js';
-import { disabledPlugins, leaves, plugins, type Module } from './registry.js';
+import { leaves, plugins, resolveCommand, type Module } from './registry.js';
 import {
   abortAdd,
   applyUpdates,
@@ -37,7 +36,6 @@ import {
   previewUpdates,
   protectedIds,
   removeRepo,
-  repoRows,
   setProtected,
   setStopped,
   stoppedPlugins,
@@ -46,12 +44,11 @@ import {
   type PluginAt,
   type PluginFolder,
 } from './repos.js';
-import { brokenByUpdate, needText, planProviders, stopsToo, declaredId, usersOf } from './requires.js';
+import { brokenByUpdate, planProviders, stopsToo } from './requires.js';
 import { countsFor } from './rules.js';
-import { describeScope, resolve, scopes, setSetting } from './settings.js';
+import { resolve, setSetting } from './settings.js';
 import { refreshStatus } from './status.js';
-import { build } from './build.js';
-import { API_VERSION, checkApiVersion, checkFluxerRange } from './version.js';
+import { checkApiVersion, checkFluxerRange } from './version.js';
 
 /*
  * !root: things that change the bot itself (its code, its process, its debug mode). Root only, inherited
@@ -79,19 +76,6 @@ function compatList(found: PluginAt[]) {
       return `• \`${p.path}\`${version} · ${why ? `⛔ ${why}` : `✅ API ${p.api} · fluxer.js ${code(p.fluxer ?? '')}`}`;
     })
     .join('\n');
-}
-
-/** "✅ Plugin: 0.4 | Bot: 0.4"; a version that doesn't match the bot's is bold (⚠️ an older minor, loads; ❌ won't). */
-function apiLine(api?: string) {
-  const status = checkApiVersion(api).status;
-  const icon = status === 'incompatible' ? '❌' : api === API_VERSION ? '✅' : '⚠️';
-  return `${icon} Plugin: ${api === API_VERSION ? api : `**${api ?? 'not declared'}**`} | Bot: ${API_VERSION}`;
-}
-
-/** "✅ Plugin: `3` | Bot: 3.5.0"; ❌ when the bot's fluxer.js is outside the plugin's range. */
-function fluxerLine(range?: string) {
-  const ok = checkFluxerRange(range).status === 'ok';
-  return `${ok ? '✅' : '❌'} Plugin: ${range ? `\`${range}\`` : '**not declared**'} | Bot: ${build.fluxer}`;
 }
 
 const compatOf = (f: PluginFolder): PluginAt => ({
@@ -124,16 +108,7 @@ const pluginsList: Command = {
     const pages = chunk(shown, LIST_PAGE_SIZE);
 
     const render = (page: number, reactions: boolean) => {
-      const text: Line[] = [];
-      if (safeMode)
-        text.push(
-          `**Safe mode** (${safeModeReason}): nothing loads until ${safeModeReason === 'BARISTA_SAFE_MODE=true' ? 'the bot restarts without it' : 'the next restart'}.`,
-        );
-      // A section's heading on every page it appears on.
-      for (const s of STATES) {
-        const lines = (pages[page] ?? []).filter((e) => e.state === s.key).map((e) => e.text);
-        if (lines.length) text.push('', `**${s.title}** (${entries.filter((e) => e.state === s.key).length})`, ...lines);
-      }
+      const text: Line[] = [safeModeLine(), ...sections(pages[page] ?? [], entries)];
       if (!shown.length) text.push('', only ? `Nothing ${only}.` : 'No plugins found.');
       const paging =
         pages.length < 2
@@ -163,95 +138,7 @@ const pluginsInfo: Command = {
     } catch (error) {
       return ctx.reply(card('bad', ["Can't show it", sentence((error as Error).message)]));
     }
-    const loaded = plugins.find((p) => p.path === folder.path);
-    const meta = folder.meta;
-    const repo = folder.repo ? (await repoRows()).find((r) => r.name === folder.repo) : undefined;
-    const from = repo
-      ? `[${repo.name}](${repo.url})${repo.ref ? ` (${repo.ref})` : ''} at \`${repo.commit.slice(0, 7)}\``
-      : folder.source === 'builtin'
-        ? 'built in'
-        : 'local folder';
-    const isProtected = !!folder.id && (await protectedIds()).has(folder.id);
-    const { state, note } = stateOf(folder.path, await enabledPlugins(), true);
-    const label = labels(await findPluginFolders());
-    const embed = new EmbedBuilder()
-      .setTitle(folder.title ?? folder.path)
-      .setDescription(clip(meta?.description ?? folder.problem ?? '', 1000) || null)
-      .addFields(
-        { name: 'Path', value: `\`${folder.path}\``, inline: true },
-        { name: 'Id', value: idLabel(folder), inline: true },
-        {
-          name: 'State',
-          value: clip(`${emojiOf(state)} ${state}${note ? ` · ${note}` : ''}${isProtected ? ' · 🛡️ protected' : ''}`, 1024),
-          inline: true,
-        },
-        ...(meta
-          ? [
-              { name: 'Version', value: `v${meta.version}`, inline: true },
-              { name: 'Author', value: meta.author ?? '—', inline: true },
-              { name: 'API', value: apiLine(meta.api), inline: true },
-              { name: 'fluxer.js', value: fluxerLine(meta.fluxer), inline: true },
-            ]
-          : []),
-        { name: 'From', value: meta?.repository && !repo ? `${from} · ${meta.repository}` : from },
-      );
-    if (meta?.config && Object.keys(meta.config).length) {
-      // Settings are declared when a plugin loads, so only a loaded one has values (and an `admin config`
-      // scope). For any other, list what it declares: another plugin may hold the same id.
-      // Declared also for a plugin blocked by a missing setting (so it can be set).
-      const value =
-        loaded || scopes().includes(meta.id)
-          ? `${describeScope(meta.id)
-              .map((s) => `${s.missing ? '⚠️ ' : ''}\`${s.key}\` ${s.display === undefined ? '— ' : ''}(${sourceLabel(s)})`)
-              .join('\n')}\n\`${ctx.prefix}admin config ${meta.id}\` for details`
-          : `${Object.keys(meta.config)
-              .map((k) => `\`${k}\``)
-              .join(', ')}\n(set once it's loaded)`;
-      embed.addFields({ name: 'Settings', value: fitLines(value, 1024) });
-    }
-    if (meta?.hasDependencies) {
-      const deps = await depsState(folder);
-      const value =
-        deps.state === 'problem'
-          ? `⛔ ${deps.problem}`
-          : deps.state === 'none'
-            ? '—'
-            : `${deps.info.direct.map((d) => `\`${d.name}@${d.version}\``).join(', ')} (${deps.info.total} packages) · ` +
-              { ready: '✅ approved, installed', install: '✅ approved, installed at the next load', approve: '⏳ not approved' }[
-                deps.state
-              ] +
-              (deps.info.allowed.length ? ` · install scripts run for ${deps.info.allowed.join(', ')}` : '');
-      embed.addFields({ name: 'Dependencies', value: clip(value, 1024) });
-    }
-    if (meta?.requires)
-      embed.addFields({
-        name: 'Needs',
-        value: Object.entries(meta.requires)
-          .map(([id, range]) => {
-            const by = loaded?.load.uses.get(id);
-            return `${needText(id, range)}${by ? ` · \`${by.path}\`` : ''}`;
-          })
-          .join('\n'),
-      });
-    // Running plugins that use it, and enabled ones that name it but wait.
-    const users = [
-      ...usersOf(folder.path).map((p) => `\`${label(p.path)}\``),
-      ...disabledPlugins
-        .filter((d) => d.kind === 'requires' && meta && Object.hasOwn(d.meta?.requires ?? {}, declaredId(meta)))
-        .map((d) => `\`${label(d.path)}\` (waiting)`),
-    ];
-    const guildsOff = meta ? countsFor(meta.id).off : 0;
-    if (guildsOff) embed.addFields({ name: 'Off in', value: `${guildsOff} server(s), by their own choice` });
-    if (users.length) embed.addFields({ name: 'Needed by', value: clip(users.join(', '), 1024) });
-    if (loaded) {
-      const all = loaded.commands.flatMap(leaves);
-      const perms = [...new Set(all.flatMap((c) => c.botPermissions ?? []))];
-      embed.addFields(
-        { name: 'Commands', value: fitLines(all.map((c) => `\`${usageLine(c, ctx.prefix)}\` — ${c.description}`).join('\n') || '—', 1024) },
-        { name: 'Bot permissions', value: perms.length ? perms.map(permissionLabel).join(', ') : '—' },
-      );
-    }
-    return ctx.reply({ embeds: [embed] });
+    return ctx.reply({ embeds: [await infoEmbed(folder, { full: true, prefix: ctx.prefix })] });
   },
 };
 
@@ -950,7 +837,14 @@ export const rootGroup: Command = {
   subcommands: withEmbeds([
     {
       name: 'plugins',
-      description: 'Inspect, enable and disable plugins; manage plugin repos.',
+      description: 'Inspect, enable and disable plugins; manage plugin repos. On its own: a menu to pick one from.',
+      run: (ctx) => {
+        if (!ctx.args.length) return pluginMenu(ctx);
+        // `!root plugins stpo x` lands here.
+        const group = resolveCommand('root', ['plugins'])!.command;
+        const known = groupBlocks(leaves(group), ctx.prefix).join('\n\n');
+        return ctx.reply(card('bad', [`There's no ${code(`${ctx.prefix}root plugins ${ctx.args[0]}`, 100)}`, '', known]));
+      },
       subcommands: [
         pluginsList,
         pluginsInfo,
