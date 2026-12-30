@@ -41,12 +41,15 @@ The prefix is `!` by default (each server can choose its own), and mentioning th
 | `!community …` (also `!server`) | Manage community | Run the bot in your server: plugins on or off, who may use what and where, settings (see below) |
 | `!admin config …` | admin | Settings (see below) |
 | `!admin status <text\|reset>` | admin | Set the bot status |
-| `!admin audit [count]` | admin | Who changed what, newest first |
+| `!admin audit [page]` | admin | Who changed what: the newest 100 entries, 10 a page |
 | `!admin plugins [start\|stop <plugin>]` | admin | Every plugin and its state; start or stop an enabled one (see below) |
 | `!root plugins …` | root | Install, enable, update and remove plugins (see below) |
 | `!root restart` | root | Restart the bot |
 | `!root debug [on\|off]` | root | Debug mode: debug logs, error details in replies, plugin guardrails off |
 | `!root helppage` | root | Regenerate the web help page |
+
+`!admin`, `!root` and `!community` answer with embeds, so the bot needs **Embed links** where they're used. In a
+channel where it can't embed, use another channel or, for `!admin` and `!root`, a DM.
 
 A plugin's commands that need `admin` or `root` appear under those groups too (e.g. `!admin access sync`).
 `!ping` and `!invite` are built-in plugins: ping is enabled on a new bot, invite isn't
@@ -166,13 +169,13 @@ As bot root:
 
 | Command | What it does |
 |---|---|
-| `!root plugins list [loaded \| stopped \| failed \| available] [page]` | Every plugin by state: 🟢 loaded, ⚫ stopped, 🔴 failed (enabled but not loaded, and why), ⚪ available; 🛡️ marks protected ones. Pages of 10, turned with ⬅️/➡️ |
+| `!root plugins list [running \| waiting \| failed \| stopped \| available] [page]` | Every plugin by state: 🟢 running, ⏳ waiting (for its dependencies to be approved, a setting, another plugin or a restart), 🔴 failed (and why), ⚫ stopped, ⚪ available; 🛡️ marks protected ones. Pages of 10, turned with ⬅️/➡️ |
 | `!root plugins info <plugin>` | Details: version, API, settings, dependencies, commands |
 | `!root plugins enable <plugin> [--id <id>]` | Opt a plugin in after ✅ (approving its dependencies), and load it **without a restart**. `--id`: run it under another id than it declares (see custom ids below) |
 | `!root plugins disable <plugin> [--force]` | Opt it out after ✅ (its data is kept); a running one is stopped in place, no restart (see soft stop below) |
 | `!root plugins approve <plugin>` | Approve an enabled plugin's dependencies when it's waiting for that, and load it |
 | `!root plugins add <https-url> [branch\|tag] [--name folder]` | Clone a repo and list its plugins, after ✅. **Enables nothing**. Its folder is named `<host>-<owner>-<repo>` (below) unless `--name` gives one |
-| `!root plugins update [repo]` | Fetch, show the new commits (and changed dependencies), apply after ✅; restarts |
+| `!root plugins update [repo]` | Fetch, show the new commits, which plugins change (with their versions) and changed dependencies, apply after ✅; restarts |
 | `!root plugins remove <repo> [--force]` | Delete a repo and disable its plugins (their data is kept), after ✅; running ones are stopped in place, no restart |
 | `!root plugins repos` | Managed repos, their commits and plugins |
 | `!root plugins id <plugin> [<id> \| --declared]` | Show or change the id it runs under; `--declared` goes back to its own. Lists what stays behind, asks twice, and restarts a running plugin under the new id (no bot restart) |
@@ -181,7 +184,7 @@ As bot root:
 `<plugin>` is a path (`gh-bitrotcafe-baristaplugins/whoami`), the plugin's id (`whoami`) or its folder name.
 
 **Root decides what code may run; admins operate it.** Bot admins see every plugin with `!admin plugins`
-(🟢 running, ⚫ stopped, 🔴 failed and why, ⚪ available; 🛡️ protected; `core.plugins_list` = `brief` puts the
+(🟢 running, ⏳ waiting and for what, 🔴 failed and why, ⚫ stopped, ⚪ available; 🛡️ protected; `core.plugins_list` = `brief` puts the
 available ones on one line) and can:
 
 | Command | What it does |

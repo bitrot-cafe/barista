@@ -1,17 +1,18 @@
 import { EmbedBuilder, parsePrefixCommand, type Message } from '@fluxerjs/core';
+import { type Card, card, orText, sentence, textOf } from './card.js';
 import { coreSettings } from './core-settings.js';
 import { humanDuration, takeCooldown, type Reservation } from './cooldown.js';
 import { confirm } from './confirm.js';
 import { createContext } from './context.js';
 import { coreSignal, PluginStoppedError, runAs, runSignal } from './guard.js';
-import { groupUsage, usageLine } from './help.js';
+import { groupBlocks, usageLine } from './help.js';
 import { createLogger, errorMessage, isDebug } from './logger.js';
 import { menusFor } from './menu.js';
-import { checkAccess, commandOff, permissionErrorReply, usable } from './permissions.js';
+import { canEmbed, checkAccess, commandOff, permissionErrorReply, usable } from './permissions.js';
 import { applyFixes, parseOptions, resolveOptions } from './options.js';
 import { type BotCommand, leaves, resolveCommand } from './registry.js';
 import { rolesOf } from './roles.js';
-import { clip, code } from './text.js';
+import { clip, code, MESSAGE_MAX } from './text.js';
 
 /*
  * Commands: from a message to a reply. Every command takes this path: prefix (or mention), lookup,
@@ -66,6 +67,11 @@ export async function handleMessage(message: Message, me: string | undefined) {
   let rest = start.trimEnd().slice(used.length).trimStart(); // trimmed like parsePrefixCommand
   for (let i = 0; i < depth; i++) rest = rest.replace(/^\S+\s*/, '');
 
+  // Usage and wrong input, for anyone's command: a card, or its text where the bot can't embed.
+  const say = (content: Card) =>
+    canEmbed(message) === false ? message.reply(textOf(content, MESSAGE_MAX)) : orText((c) => message.reply(c), content, MESSAGE_MAX);
+  const usage = `Usage: \`${usageLine(command, prefix)}\``;
+
   let counted = true;
   // The run's own signal and menus: when it ends, the signal is let go and a menu still open is ended.
   const signal = runSignal(command.load?.signal ?? coreSignal());
@@ -83,7 +89,7 @@ export async function handleMessage(message: Message, me: string | undefined) {
     refund: () => void (counted = false),
     usage: async (note) => {
       counted = false;
-      await message.reply(`Usage: \`${usageLine(command, prefix)}\`${note ? `\n${note}` : ''}`);
+      await say(card('plain', [usage, note]));
     },
   });
 
@@ -97,8 +103,9 @@ export async function handleMessage(message: Message, me: string | undefined) {
       if (!access.ok) return void (await refuse(access.say));
       if (!command.run) {
         // A group on its own: show what's in it for them.
-        const { list, say } = await usable(ctx, leaves(command));
-        return void (list.length ? await message.reply(groupUsage(list, prefix)) : await refuse(say));
+        const { list, say: why } = await usable(ctx, leaves(command));
+        if (!list.length) return void (await refuse(why));
+        return void (await say(card('plain', groupBlocks(list, prefix).join('\n\n'), { title: `${prefix}${command.name}` })));
       }
       // Bot root and admins are exempt; otherwise the command's own cooldown, else the plugin's, else the bot's.
       // The window is reserved now and charged only if the use counted (see cooldown.ts).
@@ -122,7 +129,7 @@ export async function handleMessage(message: Message, me: string | undefined) {
       // any parsing, question or lookup, and one question per user and command can be open. Wrong input
       // (one line and the usage line), ❌ and a timeout release the window: only a run is charged.
       const readOptions = async (options: NonNullable<typeof command.options>) => {
-        const wrong = (error: string) => message.reply(`${error}\nUsage: \`${usageLine(command, prefix)}\``);
+        const wrong = (error: string) => say(card('bad', [sentence(error), usage]));
         const parsed = parseOptions(options, rest);
         if (!parsed.ok) {
           await wrong(parsed.error);
@@ -140,7 +147,14 @@ export async function handleMessage(message: Message, me: string | undefined) {
             await message.reply(`Use ${hints.join(' and ')}: ${code(corrected, 300)}`);
             return false;
           }
-          if (mode === 'ask' && !(await confirm(ctx, `Did you mean ${code(corrected, 300)}?`, punctuationPrompt)).ok) return false;
+          if (mode === 'ask') {
+            const question = `Did you mean ${code(corrected, 300)}?`;
+            const { ok, no, prompt } = await confirm(ctx, question, punctuationPrompt);
+            if (!ok) {
+              await prompt.edit(textOf({ ...no('Not run.'), content: '' })).catch(() => {});
+              return false;
+            }
+          }
         }
         const resolved = await resolveOptions(options, parsed.raw, ctx);
         if (!resolved.ok) {

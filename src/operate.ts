@@ -1,11 +1,12 @@
-import { EmbedBuilder } from '@fluxerjs/core';
-import { recorder, who } from './admin-util.js';
+import { recorder, whileTyping, who } from './admin-util.js';
+import { card, type Line, sentence } from './card.js';
 import { confirm } from './confirm.js';
-import { loadedBefore, loadLate, loadWaiting, STOPPED, timeouts, unloadPlugin } from './loader.js';
+import { type LateFailure, loadedBefore, loadLate, loadWaiting, STOPPED, timeouts, type Unloaded, unloadPlugin } from './loader.js';
 import { coreSettings } from './core-settings.js';
 import { createLogger } from './logger.js';
 import type { Command, CommandContext } from './plugin.js';
-import { disabledPlugins, plugins } from './registry.js';
+import { entriesOf, labels, listTitle, STATES } from './plugin-list.js';
+import { plugins } from './registry.js';
 import {
   enabledPaths,
   enabledPlugins,
@@ -16,10 +17,10 @@ import {
   stoppedPlugins,
   type PluginFolder,
 } from './repos.js';
-import { dependentsOf, stopsToo, uncleanText } from './requires.js';
+import { dependentsOf, stopsToo, uncleanLines } from './requires.js';
 import { hasRole, type Who } from './roles.js';
 import { definitionsOf } from './settings.js';
-import { clip, code, plain } from './text.js';
+import { code } from './text.js';
 
 /*
  * Plugin operations (0.6.3). Root decides what code may run (enable, disable, protect); admins operate it:
@@ -30,10 +31,6 @@ import { clip, code, plain } from './text.js';
 
 const log = createLogger('admin');
 const record = recorder('admin');
-
-/** "alice (123…)" → "alice", for display. */
-const nameOf = (by: string | null) => (by ? by.replace(/ \(\d+\)$/, '') : 'the bot');
-const when = (at: string) => `<t:${Math.floor(Date.parse(at) / 1000)}:R>`;
 
 /**
  * Whether the caller may operate (start, stop, configure) a plugin id: anyone with the admin role, unless
@@ -50,7 +47,7 @@ export async function protectionRefusal(user: Who, id: string | undefined, what:
  */
 export async function checkRootOnly(ctx: { user: Parameters<typeof hasRole>[0] }, scope: string, key: string) {
   if (definitionsOf(scope)[key]?.rootOnly && !(await hasRole(ctx.user, 'root'))) {
-    throw new Error(`${scope}.${key} can only be changed by bot root`);
+    throw new Error(`${code(`${scope}.${key}`)} can only be changed by bot root`);
   }
   const refusal = scope === 'core' ? null : await protectionRefusal(ctx.user, scope, 'change its settings');
   if (refusal) throw new Error(refusal);
@@ -71,20 +68,6 @@ export async function dependentsRefusal(user: Who, path: string, what = 'stop wh
 /** A plugin's id: from disk, or (package.json unreadable now) from the loaded plugin, so protection holds. */
 const idOf = (folder: PluginFolder) => folder.id ?? plugins.find((p) => p.path === folder.path)?.meta.id;
 
-/** One enabled plugin's state, for `!admin plugins` and root's list/info. `full`: the whole reason (info). */
-export function stateOf(
-  path: string,
-  { stopped, isProtected, full = false }: { stopped?: { at: string; by: string | null }; isProtected: boolean; full?: boolean },
-) {
-  const loaded = plugins.some((p) => p.path === path);
-  const base = loaded
-    ? `${STATE.running} running`
-    : stopped
-      ? `${STATE.stopped} stopped by ${plain(nameOf(stopped.by), 100)} ${when(stopped.at)}`
-      : `${STATE.failed} not loaded: ${clip(disabledPlugins.find((d) => d.path === path && d.reason !== STOPPED)?.reason ?? 'restart to load it', full ? 900 : 200)}`;
-  return `${base}${isProtected ? ' · 🛡️ protected' : ''}`;
-}
-
 /** The enabled plugin `query` names, or why not (a reply). */
 async function enabledPlugin(ctx: CommandContext, query: string): Promise<PluginFolder | string> {
   let folder: PluginFolder;
@@ -93,91 +76,38 @@ async function enabledPlugin(ctx: CommandContext, query: string): Promise<Plugin
   } catch (error) {
     return (error as Error).message;
   }
-  if (!(await enabledPaths()).has(folder.path)) return `${code(folder.path)} isn't enabled; a bot root enables it.`;
+  if (!(await enabledPaths()).has(folder.path)) return `${code(folder.path)} isn't enabled; a bot root enables it`;
   return folder;
 }
 
-/** The plugin states, one emoji each (also `root plugins list`). 🛡️ marks protection, which isn't a state. */
-export const STATE = { running: '🟢', stopped: '⚫', failed: '🔴', available: '⚪' } as const;
-
 const list: Command = {
   name: 'list',
-  description: 'Every plugin by state: running, stopped, failed (and why), then the available ones.',
-  botPermissions: ['EmbedLinks'],
+  description: 'Every plugin by state: running, waiting (and for what), failed (and why), stopped, then the available ones.',
   run: async (ctx) => {
     // `!admin plugins stpo x` lands here: say so rather than show the list as if it worked.
     if (ctx.args.length) return ctx.usage(`\`${ctx.prefix}admin plugins start|stop <plugin>\` starts or stops one.`);
     const [folders, enabled, prot] = await Promise.all([findPluginFolders(), enabledPlugins(), protectedIds()]);
-    // Named by id (what admins type); by path when the id is shared, or there's no folder to read it from.
-    const ids = folders.map((f) => f.id);
-    const idOf = (path: string) => {
-      const f = folders.find((x) => x.path === path);
-      return f?.id && ids.filter((id) => id === f.id).length === 1 ? f.id : path;
-    };
-    const shield = (path: string) => (prot.has(folders.find((f) => f.path === path)?.id ?? '') ? '🛡️ ' : '');
-    const line = (emoji: string, path: string, extra = '') => {
-      const f = folders.find((x) => x.path === path);
-      const id = idOf(path);
-      const declares = f?.meta?.declaredId ? ` (declares \`${f.meta.declaredId}\`)` : '';
-      const name = f?.title && f.title !== id ? `**${plain(f.title, 100)}** · \`${id}\`${declares}` : `**\`${id}\`**${declares}`;
-      return `${emoji} ${shield(path)}${name}${extra ? ` · ${extra}` : ''}`;
-    };
-
-    const sections: { title: string; lines: string[] }[] = [
-      { title: 'Running', lines: [] },
-      { title: 'Stopped', lines: [] },
-      { title: 'Failed', lines: [] },
-    ];
-    const [running, stopped, failed] = sections;
-    for (const [path, mark] of [...enabled].sort(([a], [b]) => a.localeCompare(b))) {
-      if (plugins.some((p) => p.path === path)) running!.lines.push(line(STATE.running, path));
-      else if (mark) stopped!.lines.push(line(STATE.stopped, path, `by ${plain(nameOf(mark.by), 100)}, ${when(mark.at)}`));
-      else {
-        const reason =
-          disabledPlugins.find((d) => d.path === path && d.reason !== STOPPED)?.reason ??
-          (folders.some((f) => f.path === path) ? 'restart to load it' : 'enabled, but not found');
-        failed!.lines.push(line(STATE.failed, path, clip(reason, 200)));
-      }
-    }
-    const available = folders.filter((f) => !enabled.has(f.path)).map((f) => f.path);
-    available.sort((a, b) => idOf(a).localeCompare(idOf(b)));
-
+    const entries = entriesOf(folders, enabled, prot);
+    const label = labels(folders);
     // One line per plugin, a blank line between sections (Fluxer packs dense blocks with no gap).
-    const blocks = sections.filter((s) => s.lines.length).map((s) => `**${s.title}**\n${s.lines.join('\n')}`);
-    if (available.length) {
-      const heading = '**Available** (a bot root enables these)';
-      blocks.push(
-        coreSettings.pluginsList() === 'brief'
-          ? `${heading}: ${available.map((p) => `${shield(p)}\`${idOf(p)}\``).join(', ')}`
-          : `${heading}\n${available.map((p) => line(STATE.available, p)).join('\n')}`,
-      );
-    }
-    const counts = [
-      `${running!.lines.length} running`,
-      stopped!.lines.length ? `${stopped!.lines.length} stopped` : '',
-      failed!.lines.length ? `${failed!.lines.length} failed` : '',
-    ].filter(Boolean);
-    const embed = new EmbedBuilder()
-      .setTitle(`Plugins: ${counts.join(' · ')}`)
-      .setDescription(fitLines(blocks.join('\n\n') || 'No plugins found.', 4000))
-      .setFooter({ text: `🛡️ protected: root only · ${ctx.prefix}admin plugins start|stop <plugin>` });
-    return ctx.reply({ embeds: [embed] });
+    const blocks = STATES.flatMap(({ key, title }) => {
+      const here = entries.filter((e) => e.state === key);
+      if (!here.length) return [];
+      if (key !== 'available') return [`**${title}**\n${here.map((e) => e.text).join('\n')}`];
+      const heading = `**${title}** (a bot root enables these)`;
+      const shield = (path: string) => (prot.has(folders.find((f) => f.path === path)?.id ?? '') ? '🛡️ ' : '');
+      return coreSettings.pluginsList() === 'brief'
+        ? [`${heading}: ${here.map((e) => `${shield(e.path)}\`${label(e.path)}\``).join(', ')}`]
+        : [`${heading}\n${here.map((e) => e.text).join('\n')}`];
+    });
+    return ctx.reply(
+      card('plain', blocks.join('\n\n') || 'No plugins found.', {
+        title: listTitle(entries),
+        footer: `🛡️ protected: root only · ${ctx.prefix}admin plugins start|stop <plugin>`,
+      }),
+    );
   },
 };
-
-/** Cut text at a line break to fit `max`, saying how many lines were left out. */
-function fitLines(text: string, max: number) {
-  if (text.length <= max) return text;
-  const lines = text.split('\n');
-  const kept: string[] = [];
-  let length = 0;
-  for (const l of lines) {
-    if (length + l.length + 1 > max - 40) break;
-    kept.push(l);
-    length += l.length + 1;
-  }
-  return `${kept.join('\n')}\n…and ${lines.length - kept.length} more lines`;
-}
 
 const start: Command = {
   name: 'start',
@@ -185,13 +115,16 @@ const start: Command = {
   options: [{ name: 'plugin', type: 'string', description: 'The plugin (id, folder name or path)' }],
   run: async (ctx) => {
     const found = await enabledPlugin(ctx, ctx.options.plugin as string);
-    if (typeof found === 'string') return ctx.reply(`Can't start it: ${found}`);
+    if (typeof found === 'string') return ctx.reply(card('bad', ["Can't start it", sentence(found)]));
     const { path } = found;
+    const label = labels(await findPluginFolders());
+    const name = `\`${label(path)}\``;
     const refusal = await protectionRefusal(ctx.user, idOf(found), 'start or stop it');
-    if (refusal) return ctx.reply(`Can't start it: ${refusal}.`);
+    if (refusal) return ctx.reply(card('bad', [`Can't start ${name}`, sentence(refusal)]));
     const stopped = (await stoppedPlugins()).get(path);
     const running = plugins.find((p) => p.path === path)?.load;
-    if (running?.stopping || running?.leaving) return ctx.reply(`\`${path}\` is being stopped; start it again once that's done.`);
+    if (running?.stopping || running?.leaving)
+      return ctx.reply(card('bad', [`Can't start ${name} yet`, "It's being stopped. Start it again once that's done."]));
     if (plugins.some((p) => p.path === path)) {
       // Marked stopped while still loaded (its restart didn't happen): starting just clears the mark.
       if (stopped) {
@@ -199,27 +132,31 @@ const start: Command = {
         await record(ctx, 'plugin.start', path, { loaded: true });
         log.notice(`Plugin ${path} started by ${who(ctx)} (it was still running)`);
       }
-      return ctx.reply(`\`${path}\` is already running.`);
+      return ctx.reply(card('plain', `${name} is already running.`));
     }
-    await ctx.typing().catch(() => {});
     if (stopped) await setStopped(path, null);
-    const failed = await loadLate(found, ctx.client);
+    const failed = await whileTyping(ctx, () => loadLate(found, ctx.client));
     if (failed?.refused && stopped) {
       // It can't run next to what's loaded: left unstopped, the next restart would refuse both sides of the
       // clash. Put it back as it was.
       await setStopped(path, stopped.by);
-      return ctx.reply(`Not started: \`${path}\` clashes with what's running: ${failed.reason}. It stays stopped.`);
+      return ctx.reply(
+        card('bad', [`Not started: ${name}`, "It clashes with what's running, so it stays stopped.", sentence(failed.reason)]),
+      );
     }
     await record(ctx, 'plugin.start', path, failed ? { loaded: false, reason: failed.reason } : { loaded: true });
     log.notice(`Plugin ${path} started by ${who(ctx)}${failed ? `, but it didn't load: ${failed.reason}` : ''}`);
     if (failed) {
       return ctx.reply(
-        `${stopped ? `\`${path}\` isn't stopped anymore, but it` : `\`${path}\``} didn't load: ${failed.reason}${failed.waiting || failed.blocked ? '' : '.'}`,
+        card('bad', [
+          stopped ? `${name} isn't stopped anymore, but it ${didNotLoad(failed)}` : `${name} ${didNotLoad(failed)}`,
+          sentence(failed.reason),
+        ]),
       );
     }
     // Started again in this process: the module in memory ran, so edits to its code need a restart.
-    const old = found.source === 'local' && loadedBefore(path, 2) ? '*(Code changes since the bot started need a restart.)*' : '';
-    return ctx.reply({ embeds: [startedEmbed('Started', found, ctx.prefix, old)] });
+    const old = found.source === 'local' && loadedBefore(path, 2) && '*(Code changes since the bot started need a restart.)*';
+    return ctx.reply(startedCard('Started', path, label, ctx.prefix, [old]));
   },
 };
 
@@ -234,67 +171,101 @@ const stop: Command = {
   botPermissions: ['AddReactions'],
   run: async (ctx) => {
     const found = await enabledPlugin(ctx, ctx.options.plugin as string);
-    if (typeof found === 'string') return ctx.reply(`Can't stop it: ${found}`);
+    if (typeof found === 'string') return ctx.reply(card('bad', ["Can't stop it", sentence(found)]));
     const { path } = found;
+    const label = labels(await findPluginFolders());
+    const name = `\`${label(path)}\``;
     const force = ctx.options.force === true;
-    const refusal = (await protectionRefusal(ctx.user, idOf(found), 'start or stop it')) ?? (await dependentsRefusal(ctx.user, path));
-    if (refusal) return ctx.reply(`Can't stop it: ${refusal}.`);
+    const refused = async () =>
+      (await protectionRefusal(ctx.user, idOf(found), 'start or stop it')) ?? (await dependentsRefusal(ctx.user, path));
+    const refusal = await refused();
+    if (refusal) return ctx.reply(card('bad', [`Can't stop ${name}`, sentence(refusal)]));
     const loaded = plugins.some((p) => p.path === path);
     const already = (await stoppedPlugins()).has(path);
     // Only root gets here for a protected plugin; say so, so it's a conscious choice.
     const shield =
       found.id && (await protectedIds()).has(found.id)
-        ? `\n\n⚠️ 🛡️ **\`${found.id}\` is protected.** Once it's stopped, **only bot root can start it again**: admins can't.`
-        : '';
+        ? ['', '🛡️ **It is protected.**', "Once it's stopped, **only bot root can start it again**: admins can't."]
+        : [];
+    const startAgain = `\`${ctx.prefix}admin plugins start ${label(path)}\` starts it again.`;
     if (!loaded) {
-      if (already) return ctx.reply(`\`${path}\` is already stopped.`);
+      if (already) return ctx.reply(card('plain', `${name} is already stopped.`));
       // Nothing is running: it just won't load at the next start.
       await setStopped(path, who(ctx));
       await record(ctx, 'plugin.stop', path, { loaded: false });
       log.notice(`Plugin ${path} stopped by ${who(ctx)} (it wasn't running)`);
-      return ctx.reply(
-        `Stopped \`${path}\`; it wasn't running. It won't load until \`${ctx.prefix}admin plugins start ${path}\`.${shield}`,
-      );
+      return ctx.reply(card('ok', [`Stopped ${name}`, "It wasn't running, and won't load anymore.", startAgain, ...shield]));
     }
-    const { ok, prompt } = await confirm(
+    const { ok, no, prompt } = await confirm(
       ctx,
-      `Stop \`${path}\` in every guild until it's started again?${force ? " **--force**: it's cut off at once, without finishing what it's doing." : ''}${stopsToo([path])}${shield}`,
+      card('ask', [
+        `Stop ${name}?`,
+        'It stops in every server until someone starts it again.',
+        force && "**--force**: it's cut off at once, without finishing what it's doing.",
+        ...stopsToo([path], label),
+        ...shield,
+      ]),
     );
-    if (!ok) return prompt.edit({ content: 'Cancelled.' });
+    if (!ok) return prompt.edit(no());
     // Root may have protected it while the prompt waited.
-    const late = (await protectionRefusal(ctx.user, idOf(found), 'start or stop it')) ?? (await dependentsRefusal(ctx.user, path));
-    if (late) return prompt.edit({ content: `Not stopped: ${late}.` });
+    const late = await refused();
+    if (late) return prompt.edit(card('bad', [`Not stopped: ${name}`, sentence(late)]));
     // The mark first: if the bot dies while it winds down, it comes back without it.
-    if (!(await setStopped(path, who(ctx)))) return prompt.edit({ content: `\`${path}\` isn't enabled anymore.` });
+    if (!(await setStopped(path, who(ctx)))) return prompt.edit(card('plain', `${name} isn't enabled anymore.`));
     await record(ctx, 'plugin.stop', path, { loaded: true, ...(force ? { force } : {}) });
     log.notice(`Plugin ${path} stopped by ${who(ctx)}${force ? ' (--force)' : ''}`);
-    if (!force)
-      await prompt.edit({ content: `Stopping \`${path}\`: waiting up to ${timeouts.grace / 1000}s for it to finish what it's doing…` });
+    if (!force) await prompt.edit(card('plain', [`Stopping ${name}…`, graceText()])).catch(() => {}); // it's marked: stop it regardless
     const { problem, unclean } = await unloadPlugin(path, { force, stoppedReason: STOPPED });
     await loadWaiting(ctx.client);
-    return prompt.edit({ content: `${stoppedText(path, problem, ctx.prefix)}${uncleanText(unclean, ctx.prefix)}` });
+    return prompt.edit(stoppedCard('Stopped', name, { problem, unclean }, label, ctx.prefix, [startAgain]));
   },
 };
 
+export const graceText = (what = 'It gets') => `${what} up to ${timeouts.grace / 1000} seconds to finish.`;
+
+/** After a name: that it isn't running, by whether something's wrong or it only waits. */
+export const didNotLoad = (failed: LateFailure) => (failed.waits ? "can't load yet" : "didn't load");
+
+type Label = (path: string) => string;
+
 /** The reply after a plugin loaded (`what`: Started, Enabled, ...), with the dependents that came up with it. */
-export function startedEmbed(what: string, { path, id }: Pick<PluginFolder, 'path' | 'id'>, prefix: string, note = '') {
-  const lines = [`${what} \`${path}\``, `\`${prefix}help ${id}\` shows its commands.`, note].filter(Boolean);
-  const also = dependentsOf(path).map((p) => `\`${p.path}\``);
-  if (also.length) lines.push('', 'Dependent plugins also started:', ...also);
-  return new EmbedBuilder().setDescription(clip(lines.join('\n'), 4000));
+export function startedCard(what: string, path: string, label: Label, prefix: string, notes: Line[] = []) {
+  const id = plugins.find((p) => p.path === path)?.meta.id;
+  const also = dependentsOf(path).map((p) => `\`${label(p.path)}\``);
+  return card('ok', [
+    `${what} \`${label(path)}\``,
+    id && `\`${prefix}help ${id}\` shows its commands.`,
+    ...notes,
+    ...(also.length ? ['', 'Dependent plugins also started:', ...also] : []),
+  ]);
 }
 
 /** The reply after a stop (or disable): whether it ended cleanly, and what that means for starting it again. */
-export function stoppedText(path: string, problem: string | undefined, prefix: string, what = 'Stopped') {
-  if (!problem) return `${what} \`${path}\`.`;
-  return `${what} \`${path}\`, but not cleanly: ${problem}. Its work may still be running, so it can't start again until the bot restarts (\`${prefix}root restart\`).`;
+export function stoppedCard(
+  what: string,
+  name: string,
+  { problem, unclean }: Omit<Unloaded, 'loaded'>,
+  label: Label,
+  prefix: string,
+  after: Line[] = [],
+) {
+  return card(problem || unclean?.length ? 'bad' : 'ok', [
+    ...(problem ? uncleanStop(what, name, problem, prefix) : [`${what} ${name}`, ...after]),
+    ...uncleanLines(unclean, label, prefix),
+  ]);
 }
+
+/** A plugin that stopped, but not cleanly. */
+export const uncleanStop = (what: string, name: string, problem: string, prefix: string) => [
+  `${what} ${name}, but not cleanly`,
+  sentence(problem),
+  `Its work may still be running, so it can't start again until the bot restarts: \`${prefix}root restart\``,
+];
 
 /** `!admin plugins`: the list, and start/stop. */
 export const pluginsGroup: Command = {
   name: 'plugins',
   description: 'The plugins and their state; start or stop an enabled one.',
-  botPermissions: ['EmbedLinks'],
   run: (ctx) => list.run!(ctx),
   subcommands: [list, start, stop],
 };

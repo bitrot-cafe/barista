@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { type Client, Events } from '@fluxerjs/core';
+import { cardText, editText } from './say.js';
 import type { Db } from '../src/db/index.js';
 
 // See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
@@ -59,7 +60,7 @@ const sub = (...names: string[]) => {
 function ctxFor(options: Record<string, unknown>) {
   const client = new EventEmitter() as unknown as Client;
   const replies: string[] = [];
-  const say = (content: unknown) => replies.push(typeof content === 'string' ? content : JSON.stringify(content));
+  const say = (content: unknown) => replies.push(cardText(content));
   const ctx = {
     user: { id: ROOT, username: 'root' },
     client,
@@ -67,7 +68,7 @@ function ctxFor(options: Record<string, unknown>) {
     options,
     args: [] as string[],
     typing: async () => {},
-    usage: async (note?: string) => say(`usage ${note ?? ''}`),
+    usage: async (note?: string) => replies.push(`usage ${note ?? ''}`),
     reply: async (content: unknown) => {
       say(content);
       return {
@@ -76,7 +77,7 @@ function ctxFor(options: Record<string, unknown>) {
           if (emoji === '❌')
             setImmediate(() => client.emit(Events.MessageReactionAdd, { messageId: 'prompt', userId: ROOT, emoji: { name: '✅' } }));
         },
-        edit: async (m: { content: string; embeds?: unknown[] }) => void say(m.embeds?.length ? m : m.content),
+        edit: async (m: unknown) => void replies.push(editText(m)),
         removeAllReactions: async () => {},
       };
     },
@@ -107,11 +108,14 @@ test('two plugins declaring one id: the second is refused with a pointer to --id
   const a = await plugin('twin-a', 'twin', 'twina');
   const b = await plugin('twin-b', 'twin', 'twinb');
   assert.match((await run(['enable'], { plugin: a })).at(-1)!, /Enabled and loaded `local\/twin-a`/);
-  assert.match((await run(['enable'], { plugin: b })).at(-1)!, /its id `twin` is already used by `local\/twin-a`.*--id <new-id>/);
+  assert.match(
+    (await run(['enable'], { plugin: b })).at(-1)!,
+    /Its id `twin` is already used by `local\/twin-a`[\s\S]*root plugins enable local\/twin-b --id <new-id>/,
+  );
   const replies = await run(['enable'], { plugin: b, id: 'twin-two' });
   assert.match(replies[0]!, /Id: `twin-two` \(it declares `twin`\)/);
   assert.match(replies[0]!, /Under `twin-two` it finds: nothing\./);
-  assert.match(replies.at(-1)!, /Enabled and loaded `local\/twin-b`/);
+  assert.match(replies.at(-1)!, /^Enabled and loaded `twin-two`\n/);
   assert.equal(g.ids['twin-a'], 'twin');
   assert.equal(g.ids['twin-b'], 'twin-two', 'bot.id is the id in use');
   assert.ok(plugins.some((p) => p.path === b && p.meta.id === 'twin-two'));
@@ -127,14 +131,15 @@ test('changing the id of a loaded plugin: listed, two prompts, reloaded under it
   await setProtected('mover', 'root (1)');
   await createStore('moved').set('old', true); // something already under the new id
   const replies = await run(['id'], { plugin: path, id: 'moved' });
-  const [first, second] = replies;
+  const [first, answered, second] = replies;
   assert.match(first!, /from `mover` to `moved`/);
   assert.match(first!, /Under `mover` it leaves: 1 setting\(s\), 1 stored entry \(1 guild\(s\), 0 user\(s\)\)/);
   assert.match(first!, /Under `moved` it finds: 1 stored entry/);
   assert.match(first!, /This plugin will read and change that data/);
   assert.match(first!, /`mover` is protected: `moved` gets protected too/);
-  assert.match(second!, /^Sure\? `local\/mover` runs under `moved`/);
-  assert.match(replies.at(-1)!, /now runs under `moved`\. It was stopped and loaded again under it\./);
+  assert.equal(answered, first!.replace(/^✅[^\n]*\n/, ''), 'answered: the question stays, without its hint');
+  assert.match(second!, /Sure\?\n`local\/mover` runs under `moved`/);
+  assert.match(replies.at(-1)!, /now runs under `moved`\nIt was stopped and loaded again\./);
   assert.equal(g.ids.mover, 'moved');
   assert.equal((await pluginIds()).get(path), 'moved');
   assert.ok((await protectedIds()).has('moved'));
@@ -157,7 +162,7 @@ test('the change prompt warns about missing required settings and an existing co
   const fresh = await run(['id'], { plugin: path, id: 'needy-two' });
   assert.match(fresh[0]!, /Under `needy-two` it lacks settings: it stops now and won't start until they're set\./);
   assert.match(fresh[0]!, /A new `config\/needy-two.yaml` is generated/);
-  assert.match(fresh.at(-1)!, /didn't load under the new id/);
+  assert.match(fresh.at(-1)!, /now runs under `needy-two`\nBut it can't load yet:\n/);
   // Back, then to an id whose config file exists: it says the values will be read.
   await run(['id'], { plugin: path, declared: true });
   await writeFile(join(root, 'config', 'needy-three.yaml'), 'token: "xyz"\n');
@@ -181,7 +186,7 @@ test('refused: a bad or reserved id, another plugin’s id, and one held by a pl
   assert.match((await run(['id'], { plugin: path, id: 'other' }))[0]!, /`other` is the id of `local\/other`/);
   await setPluginId('local/gone', 'ghost', 'root (1)');
   assert.match((await run(['id'], { plugin: path, id: 'ghost' }))[0]!, /`ghost` is reserved for `local\/gone` \(not on disk/);
-  assert.match((await run(['id'], { plugin: 'local/gone' }))[0]!, /isn't on disk.*--declared/);
+  assert.match((await run(['id'], { plugin: 'local/gone' }))[0]!, /isn't on disk\n.*--declared/);
   assert.match((await run(['id'], { plugin: 'local/gone', declared: true }))[0]!, /Freed the id `ghost`/);
   assert.equal(await repos.idHolder('ghost'), undefined);
 });
@@ -217,7 +222,7 @@ test('the update prompt flags a plugin whose declared id changes', async () => {
       to: 'b',
       count: 1,
       commits: [],
-      depsChanged: false,
+      files: [],
       plugins: [{ path: 'r/p', meta: metaOf('newname') }],
       before: [{ path: 'r/p', meta: metaOf('oldname') }],
     },

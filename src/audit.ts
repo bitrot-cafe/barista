@@ -49,6 +49,6 @@ export async function recentAudit({ guildId, limit = 15 }: { guildId?: string; l
   if (guildId !== undefined) query = query.where('guild_id', '=', guildId);
   return query
     .orderBy('at', 'desc')
-    .limit(Math.min(Math.max(limit, 1), 50))
+    .limit(Math.min(Math.max(limit, 1), 100))
     .execute();
 }

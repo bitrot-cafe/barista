@@ -1,5 +1,6 @@
 import { EmbedBuilder } from '@fluxerjs/core';
-import { recorder, sourceLabel, who } from './admin-util.js';
+import { recorder, sourceLabel, who, withEmbeds } from './admin-util.js';
+import { card, sentence } from './card.js';
 import { clip, code, plain } from './text.js';
 import { recentAudit } from './audit.js';
 import { jobsOf, jobsSummary } from './jobs.js';
@@ -9,7 +10,17 @@ import type { Command } from './plugin.js';
 import { plugins, type Module } from './registry.js';
 import { checkRootOnly, pluginsGroup } from './operate.js';
 import { findPluginFolders, protectedIds, type PluginFolder } from './repos.js';
-import { configFileName, describeScope, missingRequired, missingSettings, resolve, scopes, setSetting, unsetSetting } from './settings.js';
+import {
+  configFileName,
+  definitionsOf,
+  describeScope,
+  missingRequired,
+  missingSettings,
+  resolve,
+  scopes,
+  setSetting,
+  unsetSetting,
+} from './settings.js';
 import { setStatusTemplate } from './status.js';
 
 /*
@@ -33,9 +44,9 @@ const status: Command = {
       const shown = await setStatusTemplate(ctx.client, text, who(ctx));
       log.notice(`Status ${text === null ? 'reset' : 'changed'} by ${who(ctx)}`, { status: shown });
       await record(ctx, text === null ? 'setting.unset' : 'setting.set', 'core.status', text === null ? {} : { value: text });
-      return ctx.reply(`Status set to: ${code(shown)}${text === null ? ' (default)' : ''}`);
+      return ctx.reply(card('ok', [text === null ? 'Status back to the default' : 'Status set', code(shown)]));
     } catch (error) {
-      return ctx.reply(`Couldn't change it: ${(error as Error).message}`);
+      return ctx.reply(card('bad', ["Couldn't change the status", sentence((error as Error).message)]));
     }
   },
 };
@@ -57,15 +68,11 @@ const config: Command = {
   name: 'config',
   description: 'Show settings: all scopes, or one scope (core, or a plugin by its id).',
   usage: '[scope]',
-  botPermissions: ['EmbedLinks'],
   run: async (ctx) => {
     const [scope] = ctx.args;
     const [prot, folders] = await Promise.all([protectedIds(), findPluginFolders()]);
     if (!scope) {
       const all = scopes();
-      const embed = new EmbedBuilder().setTitle(`Settings: ${all.length} scope${all.length === 1 ? '' : 's'}`).setFooter({
-        text: `${all.some((x) => prot.has(x)) ? '🛡️ protected: root only · ' : ''}${ctx.prefix}admin config <scope> for details`,
-      });
       // One line per scope, a blank line apart (Fluxer packs fields, and dense lines, with no gap). Plugins
       // without settings are listed together at the end.
       const label = (s: string) => {
@@ -87,20 +94,22 @@ const config: Command = {
           .join(' · ');
       });
       if (without.length) lines.push(`**Plugins without settings**\n${without.map((s) => `- ${label(s)}`).join('\n')}`);
-      embed.setDescription(clip(lines.join('\n\n'), 4000));
-      return ctx.reply({ embeds: [embed] });
+      return ctx.reply(
+        card('plain', lines.join('\n\n'), {
+          title: `Settings: ${all.length} scope${all.length === 1 ? '' : 's'}`,
+          footer: `${all.some((x) => prot.has(x)) ? '🛡️ protected: root only · ' : ''}${ctx.prefix}admin config <scope> for details`,
+        }),
+      );
     }
-    if (!scopes().includes(scope)) return ctx.reply(`No settings scope ${code(scope)}. See \`${ctx.prefix}admin config\`.`);
+    if (!scopes().includes(scope))
+      return ctx.reply(card('bad', [`No settings under ${code(scope)}`, `\`${ctx.prefix}admin config\` lists what has some.`]));
     const settings = describeScope(scope);
     const missing = settings.filter((s) => s.missing).length;
     const title = scopeTitle(scope, ctx.client, folders);
     // "Bartender's global settings (core)"; "Settings: Add Emote (addemote)" for a plugin.
     const heading = title ? `${clip(title, 100)} (${scope})` : scope;
-    const embed = new EmbedBuilder().setTitle(scope === 'core' ? heading : `Settings: ${heading}`);
     // One block per setting in the description, a blank line apart: Fluxer packs fields with no gap between them.
-    const blocks: string[] = [];
-    let length = 0;
-    for (const s of settings) {
+    const blocks = settings.map((s) => {
       const value = s.display === undefined ? '—' : code(s.display, 200);
       const tags = [
         sourceLabel(s),
@@ -112,21 +121,24 @@ const config: Command = {
       ]
         .filter(Boolean)
         .join(' · ');
-      const block = `${s.missing ? '⚠️ ' : ''}**${s.key}** · ${value} · ${tags}\n*${plain(s.def.description)}*`;
-      if (length + block.length > 3800) break;
-      blocks.push(block);
-      length += block.length + 2;
-    }
+      return `${s.missing ? '⚠️ ' : ''}**${s.key}** · ${value} · ${tags}\n*${plain(s.def.description)}*`;
+    });
     const notes = [
       missing ? `⚠️ ${missing} required setting${missing === 1 ? '' : 's'} not set` : '',
       notLoaded(scope) ? `Not loaded: \`${ctx.prefix}admin plugins start ${scope}\` loads it once its required settings are set.` : '',
       prot.has(scope) ? '🛡️ Protected: only bot root can change these.' : '',
-      blocks.length < settings.length ? `Showing ${blocks.length} of ${settings.length}.` : '',
       settings.length ? '' : 'This scope has no settings.',
     ].filter(Boolean);
-    embed.setDescription([...notes, ...blocks].join('\n\n'));
-    embed.setFooter({ text: `${ctx.prefix}admin config set ${scope} <key> <value> · ${ctx.prefix}admin config unset ${scope} <key>` });
-    return ctx.reply({ embeds: [embed] });
+    // The notes on every page: they're about the whole scope.
+    const pages = chunk(blocks, 10);
+    return paginate(ctx, pages.length, (page, reactions) => {
+      const paging =
+        pages.length > 1 ? `\n${reactions ? '⬅️ previous · ➡️ next (' : ''}page ${page + 1}/${pages.length}${reactions ? ')' : ''}` : '';
+      return card('plain', [...notes, ...pages[page]!].join('\n\n'), {
+        title: scope === 'core' ? heading : `Settings: ${heading}`,
+        footer: `${ctx.prefix}admin config set ${scope} <key> <value> · ${ctx.prefix}admin config unset ${scope} <key>${paging}`,
+      }).embeds[0]!;
+    });
   },
   subcommands: [
     {
@@ -154,10 +166,16 @@ const config: Command = {
           log.notice(`Setting ${scope}.${key} changed by ${who(ctx)}`, { value: String(stored) });
           await record(ctx, 'setting.set', `${scope}.${key}`, { value: stored });
           // Never loaded as a side effect of a setting: say how to start it.
-          const next = notLoaded(scope) ? ` \`${scope}\` isn't running: \`${ctx.prefix}admin plugins start ${scope}\` loads it.` : '';
-          return ctx.reply(`Set **${scope}.${key}** to ${code(String(stored))}.${next}`);
+          return ctx.reply(
+            card('ok', [
+              `Set \`${scope}.${key}\``,
+              code(String(stored)),
+              !!definitionsOf(scope)[key]?.restart && 'It applies after a restart.',
+              notLoaded(scope) && `\`${scope}\` isn't running: \`${ctx.prefix}admin plugins start ${scope}\` loads it.`,
+            ]),
+          );
         } catch (error) {
-          return ctx.reply(`Couldn't set it: ${(error as Error).message}`);
+          return ctx.reply(card('bad', [`Couldn't set ${code(`${scope}.${key}`)}`, sentence((error as Error).message)]));
         }
       },
     },
@@ -178,13 +196,16 @@ const config: Command = {
           if (keys.includes(key) || groups.some((g) => g.includes(key))) {
             const running = plugins.some((p) => p.meta.id === scope);
             const when = running ? "after a restart until it's set again (it keeps running until then)" : "until it's set again";
-            return ctx.reply(`Removed **${scope}.${key}**. It's required, so ${code(scope)} won't load ${when}.`);
+            return ctx.reply(card('ok', [`Removed \`${scope}.${key}\``, `⚠️ It's required, so ${code(scope)} won't load ${when}.`]));
           }
           return ctx.reply(
-            `Removed **${scope}.${key}**; it's back to ${resolve(scope, key).source === 'env' ? 'the environment value' : 'its default'}.`,
+            card('ok', [
+              `Removed \`${scope}.${key}\``,
+              `It's back to ${resolve(scope, key).source === 'env' ? 'the environment value' : 'its default'}.`,
+            ]),
           );
         } catch (error) {
-          return ctx.reply(`Couldn't unset it: ${(error as Error).message}`);
+          return ctx.reply(card('bad', [`Couldn't unset ${code(`${scope}.${key}`)}`, sentence((error as Error).message)]));
         }
       },
     },
@@ -193,25 +214,34 @@ const config: Command = {
 
 const auditCmd: Command = {
   name: 'audit',
-  description: 'The most recent entries in the audit log (who changed what), newest first.',
-  usage: '[count]',
+  description: 'The audit log (who changed what): the newest 100 entries, newest first.',
+  usage: '[page]',
   run: async (ctx) => {
-    const [n] = ctx.args;
-    const rows = await recentAudit({ limit: Number(n) || 15 });
-    if (!rows.length) return ctx.reply('The audit log is empty.');
-    const lines = rows.map((r) => {
-      const when = `<t:${Math.floor(Date.parse(r.at) / 1000)}:R>`;
-      const by = r.actor ? `${r.actor}` : 'the bot';
-      const where = r.guild_id ? ` · guild \`${r.guild_id}\`` : '';
-      return `${when} **${by}** ${r.source}/\`${r.action}\`${r.target ? ` \`${r.target}\`` : ''}${where}`;
+    const [n = '1'] = ctx.args;
+    if (!/^\d+$/.test(n)) return ctx.usage();
+    const rows = await recentAudit({ limit: 100 });
+    if (!rows.length) return ctx.reply(card('plain', 'The audit log is empty.'));
+    const blocks = rows.map((r) => {
+      const by = r.actor ? plain(r.actor, 100) : 'the bot';
+      const where = r.guild_id ? ` · server \`${r.guild_id}\`` : '';
+      return `${when(Date.parse(r.at))} · **${by}**${where}\n${r.source} \`${r.action}\`${r.target ? ` ${code(r.target)}` : ''}`;
     });
-    // Keep under the message length limit.
-    let text = '';
-    for (const line of lines) {
-      if (text.length + line.length > 1900) break;
-      text += `${line}\n`;
-    }
-    return ctx.reply(text);
+    const pages = chunk(blocks, 10);
+    return paginate(
+      ctx,
+      pages.length,
+      (page, reactions) =>
+        card('plain', pages[page]!.join('\n\n'), {
+          title: 'Audit log',
+          footer:
+            pages.length < 2
+              ? undefined
+              : reactions
+                ? `⬅️ previous · ➡️ next (page ${page + 1}/${pages.length})`
+                : `page ${page + 1}/${pages.length} · ${ctx.prefix}admin audit <page>`,
+        }).embeds[0]!,
+      { start: Number(n) - 1 },
+    );
   },
 };
 
@@ -225,7 +255,7 @@ const jobsCmd: Command = {
     const query = ctx.options.plugin as string | undefined;
     if (!query) {
       const rows = jobsSummary();
-      if (!rows.length) return ctx.reply('No scheduled jobs.');
+      if (!rows.length) return ctx.reply(card('plain', 'No scheduled jobs.'));
       const lines = rows.map((r) => {
         const parts = [
           `${r.stored} stored`,
@@ -250,7 +280,7 @@ const jobsCmd: Command = {
     }
     const id = plugins.find((p) => p.path === query || p.meta.id === query)?.meta.id ?? query;
     const list = jobsOf(id);
-    if (!list.length) return ctx.reply(`No scheduled jobs under ${code(id)}.`);
+    if (!list.length) return ctx.reply(card('plain', `No scheduled jobs under ${code(id)}.`));
     const lines = list.map((j) => {
       const state =
         j.state === 'gaveUp'
@@ -279,7 +309,8 @@ export const adminGroup: Command = {
   name: 'admin',
   description: 'Bot administration: settings, status, audit log, running plugins, scheduled jobs.',
   requiredRole: 'admin',
-  subcommands: [config, status, auditCmd, pluginsGroup, jobsCmd],
+  // Not on the group: see withEmbeds.
+  subcommands: withEmbeds([config, status, auditCmd, pluginsGroup, jobsCmd]),
 };
 
 export const adminModule: Module = {

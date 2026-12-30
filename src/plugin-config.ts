@@ -217,7 +217,7 @@ export function missingText(meta: PluginMeta, keys: string[], groups: string[][]
       : `with \`${prefix}admin config set ${meta.id} <key> <value>\``;
     parts.push(`one of ${list(g, ' / ')} is required. Set it ${where}`);
   }
-  return `${parts.join('; ')}${thenStart ? `, then \`${prefix}admin plugins start ${meta.id}\`` : ''}.`;
+  return `${parts.join('; ')}${thenStart ? `, then \`${prefix}admin plugins start ${meta.id}\`` : ''}`;
 }
 
 export type SettingsChange = {

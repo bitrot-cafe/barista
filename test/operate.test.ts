@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, mock, test } from 'node:test';
 import { type Client, Events } from '@fluxerjs/core';
+import { cardText, editText } from './say.js';
 import type { Db } from '../src/db/index.js';
 
 // See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
@@ -72,7 +73,7 @@ const sub = (group: { subcommands?: { name: string; subcommands?: unknown[] }[] 
 function ctxFor(user: string, options: Record<string, unknown>, beforeAnswer: () => Promise<unknown> = async () => {}) {
   const client = new EventEmitter() as unknown as Client;
   const replies: string[] = [];
-  const say = (content: unknown) => replies.push(typeof content === 'string' ? content : JSON.stringify(content));
+  const say = (content: unknown) => replies.push(cardText(content));
   const ctx = {
     user: { id: user, username: user === ROOT ? 'root' : 'admin' },
     client,
@@ -91,7 +92,7 @@ function ctxFor(user: string, options: Record<string, unknown>, beforeAnswer: ()
               client.emit(Events.MessageReactionAdd, { messageId: 'prompt', userId: user, emoji: { name: '✅' } });
             });
         },
-        edit: async (m: { content: string; embeds?: unknown[] }) => void say(m.embeds?.length ? m : m.content),
+        edit: async (m: unknown) => void replies.push(editText(m)),
         removeAllReactions: async () => {},
       };
     },
@@ -107,7 +108,7 @@ test('stop: a plugin that isn’t loaded is marked stopped without a restart; st
   await enablePlugin(folder, 'root (1)');
   const { ctx, replies } = ctxFor(ADMIN, { plugin: 'beta' });
   await sub(adminGroup, 'plugins', 'stop')(ctx);
-  assert.match(replies.pop()!, /it wasn't running\. It won't load until/);
+  assert.match(replies.pop()!, /^Stopped `\w+`\nIt wasn't running, and won't load anymore\.\n`!admin plugins start/);
   assert.equal((await stoppedPlugins()).get('local/beta')?.by, `admin (${ADMIN})`);
   await sub(adminGroup, 'plugins', 'stop')(ctx);
   assert.match(replies.pop()!, /already stopped/);
@@ -118,7 +119,7 @@ test('stop: a plugin that isn’t loaded is marked stopped without a restart; st
   assert.equal(disabledPlugins.find((d) => d.path === 'local/beta')?.reason, STOPPED);
 
   await sub(adminGroup, 'plugins', 'start')(ctx);
-  assert.match(replies.pop()!, /Started `local\/beta`/);
+  assert.match(replies.pop()!, /^Started `beta`\n/);
   assert.ok(!(await stoppedPlugins()).has('local/beta'));
   assert.ok(plugins.some((p) => p.path === 'local/beta'));
 });
@@ -131,7 +132,7 @@ test('start: refuses a plugin that isn’t enabled; loads an enabled one that is
 
   await enablePlugin(folder, 'root (1)');
   await sub(adminGroup, 'plugins', 'start')(ctx);
-  assert.match(replies.pop()!, /Started `local\/alpha`/);
+  assert.match(replies.pop()!, /^Started `alpha`\n/);
   assert.ok(plugins.some((p) => p.path === 'local/alpha'));
   await sub(adminGroup, 'plugins', 'start')(ctx);
   assert.match(replies.pop()!, /already running/);
@@ -144,16 +145,16 @@ test('stop: a loaded plugin asks first, then is stopped in place (no restart); s
   await sub(adminGroup, 'plugins', 'start')(start);
   const { ctx, replies } = ctxFor(ADMIN, { plugin: 'gamma' });
   await sub(adminGroup, 'plugins', 'stop')(ctx);
-  assert.match(replies[0]!, /Stop `local\/gamma` in every guild until it's started again\?/);
-  assert.match(replies.at(-2)!, /waiting up to 30s/);
-  assert.equal(replies.at(-1), 'Stopped `local/gamma`.');
+  assert.match(replies[0]!, /Stop `gamma`\?\nIt stops in every server until someone starts it again/);
+  assert.match(replies.at(-2)!, /^Stopping `gamma`…\nIt gets up to 30 seconds/);
+  assert.equal(replies.at(-1), 'Stopped `gamma`\n`!admin plugins start gamma` starts it again.');
   assert.ok((await stoppedPlugins()).has('local/gamma'));
   assert.ok(!plugins.some((p) => p.path === 'local/gamma'));
   assert.equal(disabledPlugins.find((d) => d.path === 'local/gamma')?.reason, STOPPED);
   assert.deepEqual(restarts, []);
   // Started again: its factory runs again on the module in memory (a local plugin is told about code changes).
   await sub(adminGroup, 'plugins', 'start')(start);
-  assert.match(started.pop()!, /Started `local\/gamma`.*Code changes since the bot started need a restart/);
+  assert.match(started.pop()!, /^Started `gamma`\n.*\n.*Code changes since the bot started need a restart/);
   assert.ok(plugins.some((p) => p.path === 'local/gamma'));
 });
 
@@ -164,7 +165,7 @@ test('stop: root protecting the plugin while the prompt waits stops nothing', as
   await sub(adminGroup, 'plugins', 'start')(start);
   const { ctx, replies } = ctxFor(ADMIN, { plugin: 'iota' }, () => setProtected('iota', 'root (1)'));
   await sub(adminGroup, 'plugins', 'stop')(ctx);
-  assert.match(replies.at(-1)!, /Not stopped: `iota` is protected/);
+  assert.match(replies.at(-1)!, /^Not stopped: `iota`\n`iota` is protected/);
   assert.ok(!(await stoppedPlugins()).has('local/iota'));
   assert.ok(!restarts.includes('plugin local/iota stopped'));
 });
@@ -194,8 +195,8 @@ test('root disable stops a running plugin in place (no restart) and forgets it; 
   await sub(adminGroup, 'plugins', 'start')(start);
   const { ctx, replies } = ctxFor(ROOT, { plugin: 'zeta', force: true });
   await sub(rootGroup, 'plugins', 'disable')(ctx);
-  assert.match(replies[0]!, /Disable `local\/zeta`\? It stops in every guild at once \(\*\*--force\*\*\)/);
-  assert.equal(replies.at(-1), 'Disabled `local/zeta`.');
+  assert.match(replies[0]!, /Disable `zeta`\?\nIts data is kept\.\nIt stops in every server at once \(\*\*--force\*\*\)/);
+  assert.equal(replies.at(-1), 'Disabled `zeta`');
   assert.ok(!plugins.some((p) => p.path === 'local/zeta'));
   assert.ok(!disabledPlugins.some((d) => d.path === 'local/zeta'));
   assert.ok(!(await enabledPaths()).has('local/zeta'));
@@ -224,12 +225,15 @@ test('start still waits for dependencies root hasn’t approved', async () => {
   await setStopped(folder.path, 'admin (2)');
   const { ctx, replies } = ctxFor(ADMIN, { plugin: 'eps' });
   await sub(adminGroup, 'plugins', 'start')(ctx);
-  assert.match(replies.pop()!, /didn't load: waiting for bot root to approve its dependencies/);
+  assert.match(
+    replies.pop()!,
+    /^`eps` isn't stopped anymore, but it can't load yet\nWaiting for bot root to approve its dependencies \(`!root plugins approve local\/eps`\)\.$/,
+  );
   assert.ok(!plugins.some((p) => p.path === 'local/eps'));
 
   // Stopped while its approval prompt waits; a root's ✅ on that old prompt approves, but doesn't load it.
   await sub(adminGroup, 'plugins', 'stop')(ctx);
-  assert.match(replies.pop()!, /it wasn't running\. It won't load until/);
+  assert.match(replies.pop()!, /^Stopped `\w+`\nIt wasn't running, and won't load anymore\.\n`!admin plugins start/);
   const deps = await depsState(await findPlugin('local/eps'));
   assert.equal(deps.state, 'approve');
   const failed = await approveAndLoad(
@@ -260,17 +264,17 @@ test("protected: an admin can't start, stop or configure it; root can; it surviv
 
   // Root starts it, which declares its settings; an admin still can't change them.
   await sub(adminGroup, 'plugins', 'start')(protect);
-  assert.match(rootReplies.pop()!, /Started `local\/zeta`/);
+  assert.match(rootReplies.pop()!, /^Started `zeta`\n/);
   const { ctx: set, replies: setReplies } = ctxFor(ADMIN, { scope: 'zeta', key: 'words', value: 'hi' });
   await sub(adminGroup, 'config', 'set')(set);
-  assert.match(setReplies.pop()!, /Couldn't set it: `zeta` is protected: only bot root can change its settings/);
+  assert.match(setReplies.pop()!, /^Couldn't set `zeta\.words`\n`zeta` is protected: only bot root can change its settings/);
   const { ctx: unset, replies: unsetReplies } = ctxFor(ADMIN, {});
   (unset as { args: string[] }).args = ['zeta', 'words'];
   await sub(adminGroup, 'config', 'unset')(unset);
   assert.match(unsetReplies.pop()!, /protected/);
   const { ctx: rootSet, replies: rootSetReplies } = ctxFor(ROOT, { scope: 'zeta', key: 'words', value: 'hi' });
   await sub(adminGroup, 'config', 'set')(rootSet);
-  assert.match(rootSetReplies.pop()!, /Set \*\*zeta.words\*\*/);
+  assert.match(rootSetReplies.pop()!, /^Set `zeta\.words`\n/);
   assert.equal(resolve('zeta', 'words').value, 'hi');
 
   // Keyed by id: a disable and enable keep it.
@@ -327,14 +331,14 @@ test('!admin plugins lists the enabled plugins with their state, then the availa
   await setProtected('theta', 'root (1)');
   const { ctx, replies } = ctxFor(ADMIN, {});
   await sub(adminGroup, 'plugins')(ctx);
-  const embed = JSON.parse(replies.pop()!).embeds[0];
-  const description = embed.description as string;
-  assert.match(embed.title, /^Plugins: \d+ running · 1 stopped · 1 failed$/);
-  // Sections in order, one line per plugin, named by id; the failed one says why.
+  const [title, ...rest] = replies.pop()!.split('\n');
+  const description = rest.join('\n');
+  assert.match(title!, /^Plugins: \d+ running · 1 waiting · 1 stopped$/);
+  // Sections in order, one line per plugin, named by id; the waiting one says for what (a restart: nothing's wrong).
   assert.match(description, /^\*\*Running\*\*\n(🟢 .*\n)*🟢 \*\*`beta`\*\*\n/);
   assert.match(
     description,
-    /\n\n\*\*Stopped\*\*\n⚫ \*\*`eps`\*\* · by admin, <t:\d+:R>\n\n\*\*Failed\*\*\n🔴 \*\*`delta`\*\* · restart to load it\n\n/,
+    /\n\n\*\*Waiting\*\*\n⏳ \*\*`delta`\*\* · loads at the next restart\n\n\*\*Stopped\*\*\n⚫ \*\*`eps`\*\* · by admin, <t:\d+:R>\n\n/,
   );
   assert.match(description, /⚪ \*\*Ping\*\* · `ping`/);
   assert.match(description, /\n\n\*\*Available\*\* \(a bot root enables these\)\n(⚪ .*\n)*⚪ 🛡️ \*\*`theta`\*\*/);
@@ -342,7 +346,7 @@ test('!admin plugins lists the enabled plugins with their state, then the availa
   // brief: the available ones on one line.
   await setSetting('core', 'plugins_list', 'brief', 'root (1)');
   await sub(adminGroup, 'plugins')(ctx);
-  const brief = JSON.parse(replies.pop()!).embeds[0].description as string;
+  const brief = replies.pop()!;
   assert.match(brief, /\*\*Available\*\* \(a bot root enables these\): ((🛡️ )?`[^`]+`, )*🛡️ `theta`/);
   assert.ok(!brief.includes('⚪'));
   await setSetting('core', 'plugins_list', 'full', 'root (1)');
@@ -360,6 +364,27 @@ test('!admin plugins lists the enabled plugins with their state, then the availa
   assert.match(sc.pop()!, /Protected: only bot root can change these/);
 });
 
+test('!admin audit: newest first, 10 a page, starting at the page asked for; names can’t format it', async () => {
+  const at = (n: number) => new Date(Date.UTC(2030, 0, 1, 0, n)).toISOString();
+  const row = { actor_id: '1', actor: '**bold**', source: 'root', details: '{}', guild_id: '' };
+  await db
+    .insertInto('audit_log')
+    .values(Array.from({ length: 12 }, (_, n) => ({ ...row, at: at(n), action: 'x.y', target: `t${n}` })) as never)
+    .execute();
+  const page = async (...args: string[]) => {
+    const { ctx, replies } = ctxFor(ADMIN, {});
+    Object.assign(ctx, { args });
+    await sub(adminGroup, 'audit')(ctx);
+    return replies[0]!;
+  };
+  const first = await page();
+  assert.match(first, /^Audit log\n<t:\d+:R> · \*\*\\\*\\\*bold\\\*\\\*\*\*\nroot `x\.y` `t11`\n\n/);
+  assert.match(first, /`t2`/);
+  assert.doesNotMatch(first, /`t1`/);
+  assert.match(await page('2'), /^Audit log\n[^\n]*\nroot `x\.y` `t1`\n/);
+  await db.deleteFrom('audit_log').where('action', '=', 'x.y').execute();
+});
+
 test('root stopping a protected plugin is told it is protected', async () => {
   const folder = await plugin('kappa');
   await enablePlugin(folder, 'root (1)');
@@ -368,7 +393,10 @@ test('root stopping a protected plugin is told it is protected', async () => {
   await sub(adminGroup, 'plugins', 'start')(start);
   const { ctx, replies } = ctxFor(ROOT, { plugin: 'kappa' });
   await sub(adminGroup, 'plugins', 'stop')(ctx);
-  assert.match(replies[0]!, /⚠️ 🛡️ \*\*`kappa` is protected\.\*\* Once it's stopped, \*\*only bot root can start it again\*\*/);
+  assert.match(
+    replies[0]!,
+    /Stop `kappa`\?[\s\S]*🛡️ \*\*It is protected\.\*\*\nOnce it's stopped, \*\*only bot root can start it again\*\*/,
+  );
   assert.ok((await stoppedPlugins()).has('local/kappa'));
 });
 

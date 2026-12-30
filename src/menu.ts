@@ -78,7 +78,7 @@ export type EngineOptions = {
   /** A reply starting with these is a command, not an answer. */
   prefix?: string;
   botId?: string;
-  /** Core prompts whose caller edits the message right after: an answer only clears the reactions. */
+  /** Core prompts: when it ends without a yes, the caller edits the message right after, so this doesn't. */
   quiet?: boolean;
 };
 
@@ -500,11 +500,11 @@ export class Engine implements Menu {
     const step = this.step;
     this.step = null;
     // Stopping: the command gets its empty value now, so it can finish within the stop's time; the
-    // message is tidied after. Otherwise after (the core's callers edit the prompt right after an answer).
+    // message is tidied after. Otherwise after (the core's callers edit the prompt right after).
     if (reason === 'stopped') step?.resolve(step.empty);
     if (message) {
       const shown = this.endLine && reason !== 'stopped' && reason !== 'unusable' ? this.endLine() : line;
-      const quiet = this.opts.quiet && (reason === 'done' || reason === 'cancelled' || reason === 'timeout');
+      const quiet = this.opts.quiet && (reason === 'cancelled' || reason === 'timeout');
       await this.clearReactions(message);
       if (!quiet) await message.edit(compose(this.view, shown)).catch(() => {});
     }

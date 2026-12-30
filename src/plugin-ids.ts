@@ -1,9 +1,11 @@
 import { recorder, who } from './admin-util.js';
+import { card, type Line, sentence } from './card.js';
 import { isName } from './checks.js';
 import { confirm } from './confirm.js';
 import { declareSettings, loadLate, loadWaiting, unloadPlugin } from './loader.js';
 import { createLogger } from './logger.js';
-import { stoppedText } from './operate.js';
+import { didNotLoad, graceText, uncleanStop } from './operate.js';
+import { labels } from './plugin-list.js';
 import type { Command, CommandContext } from './plugin.js';
 import { configExists, missingUnder } from './plugin-config.js';
 import { RESERVED_IDS } from './plugin-meta.js';
@@ -23,7 +25,7 @@ import {
 } from './repos.js';
 import { countsFor, moveRules } from './rules.js';
 import { configFileName, forgetSettings } from './settings.js';
-import { dependentsOf, uncleanText } from './requires.js';
+import { dependentsOf, uncleanLines } from './requires.js';
 import { code } from './text.js';
 
 /*
@@ -65,42 +67,46 @@ function describeData(d: Awaited<ReturnType<typeof dataUnder>>) {
 }
 
 /** What a plugin finds under id `to`, with the warnings when something's there (it reads it as its own). */
-function foundLines(found: Awaited<ReturnType<typeof dataUnder>>, to: string) {
-  const lines = [`• Under ${code(to)} it finds: ${describeData(found)}.`];
-  if (found.configFile) lines.push(`  ⚠️ \`${configFileName(to)}\` exists: **this plugin will read the values in it** (secrets included).`);
-  if (found.entries || found.settings || found.jobs) lines.push('  ⚠️ **This plugin will read and change that data.**');
+function foundLines(found: Awaited<ReturnType<typeof dataUnder>>, to: string): string[] {
+  const lines = [`Under ${code(to)} it finds: ${describeData(found)}.`];
+  if (found.configFile) lines.push(`⚠️ \`${configFileName(to)}\` exists: **this plugin will read the values in it** (secrets included).`);
+  if (found.entries || found.settings || found.jobs) lines.push('⚠️ **This plugin will read and change that data.**');
   return lines;
 }
 
 /** For `enable --id`: what the plugin finds under the id it's enabled with. */
 export async function describeFound(to: string) {
-  return foundLines(await dataUnder(to, await configExists(to)), to).join('\n');
+  return foundLines(await dataUnder(to, await configExists(to)), to);
 }
 
 /**
  * What changing `folder`'s id from `from` to `to` means, for the first prompt: what it leaves behind, what it
- * finds, what it would lack, and protection.
+ * finds, what it would lack, and what follows it.
  */
-async function describeChange(folder: PluginFolder, from: string, to: string, prefix: string) {
+async function describeChange(folder: PluginFolder, from: string, to: string, label: (path: string) => string, prefix: string) {
   const left = await dataUnder(from, await configExists(from));
   const found = await dataUnder(to, await configExists(to));
-  const lines = [
+  const lines: Line[] = [
     `Change the id of ${code(folder.path)} from ${code(from)} to ${code(to)}?`,
-    `• Under ${code(from)} it leaves: ${describeData(left)}. Nothing is moved; switching back brings it back.`,
+    '',
+    `Under ${code(from)} it leaves: ${describeData(left)}.`,
+    'Nothing is moved; switching back brings it back.',
+    '',
     ...foundLines(found, to),
   ];
   if (!found.configFile && folder.meta?.config && Object.keys(folder.meta.config).length)
-    lines.push(`  A new \`${configFileName(to)}\` is generated for it: secrets set in \`${configFileName(from)}\` must be set again.`);
+    lines.push(`A new \`${configFileName(to)}\` is generated for it: secrets set in \`${configFileName(from)}\` must be set again.`);
   const missing = folder.meta ? await missingUnder({ ...folder.meta, id: to }, prefix) : '';
-  if (missing) lines.push(`⚠️ Under ${code(to)} it lacks settings: it stops now and won't start until they're set. ${missing}`);
+  if (missing) lines.push('', `⚠️ Under ${code(to)} it lacks settings: it stops now and won't start until they're set.`, sentence(missing));
+  lines.push('');
   if (left.protected && !found.protected) lines.push(`🛡️ ${code(from)} is protected: ${code(to)} gets protected too.`);
   else if (found.protected && !left.protected) lines.push(`🛡️ ${code(to)} is protected: the plugin becomes protected.`);
   const rules = countsFor(from);
   if (rules.off || rules.rules)
-    lines.push(`• Servers' own decisions follow it: off in ${rules.off} server(s), ${rules.rules} rule(s) about it.`);
-  const users = dependentsOf(folder.path).map((p) => code(p.path));
-  if (users.length) lines.push(`• ${users.join(', ')} ${users.length > 1 ? 'use' : 'uses'} it: stopped and started again with it.`);
-  return lines.join('\n');
+    lines.push(`Servers' own decisions follow it: off in ${rules.off} server(s), ${rules.rules} rule(s) about it.`);
+  const users = dependentsOf(folder.path).map((p) => code(label(p.path)));
+  if (users.length) lines.push(`${users.join(', ')} ${users.length > 1 ? 'use' : 'uses'} it: stopped and started again with it.`);
+  return lines;
 }
 
 /** The plugin `query` names, or a path with a custom id and no folder (for --declared). */
@@ -126,7 +132,7 @@ export const idCommand: Command = {
   botPermissions: ['AddReactions'],
   run: async (ctx) => {
     const found = await lookup(ctx, ctx.options.plugin as string);
-    if (typeof found === 'string') return ctx.reply(`Can't find it: ${found}`);
+    if (typeof found === 'string') return ctx.reply(card('bad', ["Can't find it", sentence(found)]));
     const { folder, path } = found;
     const wanted = ctx.options.id as string | undefined;
     const back = ctx.options.declared === true;
@@ -134,39 +140,51 @@ export const idCommand: Command = {
     const ids = await pluginIds();
     // A stale row (its plugin isn't on disk): only clearing it makes sense.
     if (!folder) {
+      const old = code(ids.get(path)!);
       if (!back)
         return ctx.reply(
-          `${code(path)} isn't on disk; \`${ctx.prefix}root plugins id ${path} --declared\` frees its id ${code(ids.get(path)!)}.`,
+          card('bad', [`${code(path)} isn't on disk`, `\`${ctx.prefix}root plugins id ${path} --declared\` frees its id ${old}.`]),
         );
       const { off, rules } = countsFor(ids.get(path)!);
       await setPluginId(path, null, who(ctx));
       await record(ctx, 'plugin.id', path, { from: ids.get(path), to: null });
       log.notice(`Custom id ${ids.get(path)} of ${path} (not on disk) cleared by ${who(ctx)}`);
       return ctx.reply(
-        `Freed the id ${code(ids.get(path)!)} (it was set for ${code(path)}).${off || rules ? ` ${off} server(s) had it off and ${rules} rule(s) name it: those stay under that id.` : ''}`,
+        card('ok', [
+          `Freed the id ${old}`,
+          `It was set for ${code(path)}.`,
+          (off > 0 || rules > 0) && `${off} server(s) had it off and ${rules} rule(s) name it: those stay under that id.`,
+        ]),
       );
     }
     const from = folder.id;
     const declared = folder.meta?.declaredId ?? folder.meta?.id ?? folder.id;
-    if (!from || !declared) return ctx.reply(`${code(path)}'s package.json can't be read, so it has no id to change.`);
+    if (!from || !declared) return ctx.reply(card('bad', [`${code(path)} has no id to change`, "Its package.json can't be read."]));
     if (!wanted && !back) {
       return ctx.reply(
-        `${code(path)} runs under ${idLabel(folder)}.${folder.meta?.declaredId ? ` Set by root; \`--declared\` goes back to ${code(declared)}.` : ''}`,
+        card('plain', [
+          `${code(path)} runs under ${idLabel(folder)}`,
+          !!folder.meta?.declaredId && `Set by root; \`--declared\` goes back to ${code(declared)}.`,
+        ]),
       );
     }
     const to = back ? declared : wanted!;
-    if (to === from) return ctx.reply(`${code(path)} already runs under ${code(to)}.`);
+    if (to === from) return ctx.reply(card('plain', `${code(path)} already runs under ${code(to)}.`));
     const folders = await findPluginFolders();
+    const label = labels(folders);
     const problem = await idProblem(path, to, folders);
-    if (problem) return ctx.reply(`Can't use that id: ${problem}.`);
+    if (problem) return ctx.reply(card('bad', ["Can't use that id", sentence(problem)]));
 
-    const first = await confirm(ctx, await describeChange(folder, from, to, ctx.prefix));
-    if (!first.ok) return first.prompt.edit({ content: 'Cancelled.' });
-    const second = await confirm(ctx, `Sure? ${code(path)} runs under ${code(to)} from now on. Its data under ${code(from)} stays there.`);
-    if (!second.ok) return second.prompt.edit({ content: 'Cancelled.' });
+    const first = await confirm(ctx, card('ask', await describeChange(folder, from, to, label, ctx.prefix)));
+    if (!first.ok) return first.prompt.edit(first.no());
+    const second = await confirm(
+      ctx,
+      card('ask', ['Sure?', `${code(path)} runs under ${code(to)} from now on. Its data under ${code(from)} stays there.`]),
+    );
+    if (!second.ok) return second.prompt.edit(second.no());
     // Checked again: another root may have taken the id while the prompts waited.
     const late = await idProblem(path, to, await findPluginFolders());
-    if (late) return second.prompt.edit({ content: `Not changed: ${late}.` });
+    if (late) return second.prompt.edit(card('bad', ['Not changed', sentence(late)]));
 
     // The database first: if the bot dies now, it starts under the new id.
     // What servers decided about it moves in the same step.
@@ -179,24 +197,37 @@ export const idCommand: Command = {
 
     const moved = await findPlugin(path, undefined, ctx.prefix);
     const loaded = plugins.some((p) => p.path === path);
-    let note = '';
-    let othersNote = '';
+    let bad = false;
+    const notes: Line[] = [];
+    let others: Awaited<ReturnType<typeof unloadPlugin>>['unclean'];
     if (loaded) {
-      await second.prompt.edit({ content: `Restarting ${code(path)} under ${code(to)}: stopping it first…` });
-      const { problem: unclean, unclean: others } = await unloadPlugin(path);
-      if (unclean) note = ` ${stoppedText(path, unclean, ctx.prefix)}`;
-      othersNote = uncleanText(others, ctx.prefix);
+      await second.prompt
+        .edit(card('plain', [`Restarting ${code(path)} under ${code(to)}…`, `Stopping it first. ${graceText()}`]))
+        .catch(() => {});
+      const stopped = await unloadPlugin(path);
+      others = stopped.unclean;
+      if (stopped.problem) {
+        bad = true;
+        notes.push('', ...uncleanStop('Stopped', code(path), stopped.problem, ctx.prefix));
+      }
     }
     // Its settings under the old id are no longer its own (unless another plugin uses that id).
     if (!plugins.some((p) => p.meta.id === from)) forgetSettings(from);
-    if (loaded && !note) {
+    if (loaded && !bad) {
       const failed = await loadLate(moved, ctx.client);
-      note = failed ? ` It didn't load under the new id: ${failed.reason}` : ' It was stopped and loaded again under it.';
+      bad = !!failed;
+      notes.push(...(failed ? [`But it ${didNotLoad(failed)}:`, sentence(failed.reason)] : ['It was stopped and loaded again.']));
     } else if (!loaded && (await enabledPaths()).has(path) && moved.meta) {
       // Not running (stopped, or waiting): its settings, under the new id, stay editable.
       await declareSettings(moved.meta, path);
     }
     if (loaded) await loadWaiting(ctx.client); // also when it didn't come back itself
-    return second.prompt.edit({ content: `${code(path)} now runs under ${code(to)}.${note}${othersNote}` });
+    return second.prompt.edit(
+      card(bad || others?.length ? 'bad' : 'ok', [
+        `${code(path)} now runs under ${code(to)}`,
+        ...notes,
+        ...uncleanLines(others, label, ctx.prefix),
+      ]),
+    );
   },
 };

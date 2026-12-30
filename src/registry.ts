@@ -43,14 +43,19 @@ export const plugins: LoadedPlugin[] = [];
 /** Enabled plugins that weren't loaded, and why (shown by !root plugins list). */
 export const disabledPlugins: DisabledPlugin[] = [];
 
-/** `waits`: for a plugin it requires; its reason is worked out when read. `stopped`: by an admin. */
+/**
+ * What an enabled plugin that isn't loaded waits for: a bot root approving its dependencies, a required setting, a
+ * plugin it requires, or a restart (its files changed since it was loaded).
+ */
+export type WaitsFor = 'approval' | 'setting' | 'requires' | 'restart';
+
+/** `kind`: stopped by an admin, waiting, or failed. One waiting for a plugin has its reason worked out when read. */
 export type DisabledPlugin = {
   readonly path: string;
   readonly title?: string;
   readonly reason: string;
   meta?: PluginMeta;
-  waits?: true;
-  stopped?: true;
+  kind: 'stopped' | WaitsFor | 'failed';
 };
 
 /** The core groups (by role) plugin commands requiring that role are mounted under. Set by commands.ts. */

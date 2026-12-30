@@ -15,8 +15,6 @@ const cutAt = (text: string, n: number) => {
 
 /** The longest message content the bot sends (Fluxer's default limit; instances may allow more). */
 export const MESSAGE_MAX = 2000;
-/** The most a confirm() prompt's text can be: it adds its own line ("✅ to go ahead…"). */
-export const PROMPT_MAX = MESSAGE_MAX - 100;
 
 /**
  * `cuttable` + `kept`, within `max` characters: `cuttable` is cut (marked) to make room, `kept` only if it
@@ -31,6 +29,21 @@ export function fitMessage(cuttable: string, kept: string, max = MESSAGE_MAX) {
   const head = cutAt(cuttable, room);
   const line = head.lastIndexOf('\n');
   return `${line > 0 ? head.slice(0, line) : head}${mark}${kept}`;
+}
+
+/** `text` cut at a line break to fit `max`, saying how many lines were left out. */
+export function fitLines(text: string, max: number) {
+  if (text.length <= max) return text;
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  let length = 0;
+  for (const l of lines) {
+    if (length + l.length + 1 > max - 40) break;
+    kept.push(l);
+    length += l.length + 1;
+  }
+  if (!kept.length) return clip(text, max); // one long line
+  return `${kept.join('\n')}\n…and ${lines.length - kept.length} more lines`;
 }
 
 /** `text` on one line: line breaks and other control characters become a space. */

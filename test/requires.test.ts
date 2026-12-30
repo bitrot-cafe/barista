@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { type Client, Events } from '@fluxerjs/core';
+import { cardText, editText } from './say.js';
 
 // See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
 const root = await mkdtemp(join(tmpdir(), 'barista-requires-'));
@@ -98,7 +99,7 @@ async function run(command: 'root' | 'admin', names: string[], options: Record<s
   let c: any = command === 'root' ? rootGroup : pluginsGroup;
   for (const n of command === 'root' ? ['plugins', ...names] : names) c = c.subcommands.find((s: any) => s.name === n);
   const said: string[] = [];
-  const say = (content: any) => void said.push(typeof content === 'string' ? content : JSON.stringify(content));
+  const say = (content: unknown) => void said.push(cardText(content));
   await c.run({
     user: { id: user, username: 'someone' },
     client,
@@ -106,7 +107,7 @@ async function run(command: 'root' | 'admin', names: string[], options: Record<s
     options,
     args: options.args ?? [],
     typing: async () => {},
-    usage: async () => say('usage'),
+    usage: async () => void said.push('usage'),
     reply: async (content: unknown) => {
       say(content);
       return {
@@ -117,7 +118,7 @@ async function run(command: 'root' | 'admin', names: string[], options: Record<s
               (client as any).emit(Events.MessageReactionAdd, { messageId: 'prompt', userId: user, emoji: { name: '✅' } }),
             );
         },
-        edit: async (m: { content: string; embeds?: unknown[] }) => void say(m.embeds?.length ? m : m.content),
+        edit: async (m: unknown) => void said.push(editText(m)),
         removeAllReactions: async () => {},
       };
     },
@@ -179,7 +180,7 @@ test('waiting: not enabled, stopped, wrong version, failed to load; the reason f
   const old = await write('w-old', { id: 'w-bank', version: '1.0.0' });
   await enable(user);
   const failed = await load(user);
-  assert.equal(failed?.blocked, 'requires');
+  assert.equal(failed?.waits, 'requires');
   assert.match(reason(user)!, /waiting for `w-bank` `\^2` \(not enabled\)/);
   assert.deepEqual(g.log, [], 'its code never ran');
 
@@ -290,7 +291,7 @@ test('a provider stopped while its dependent is loading: the dependent doesn’t
   await until(() => g.finishLoad);
   await unloadPlugin('local/r-bank');
   g.finishLoad();
-  assert.equal((await loading)?.blocked, 'requires');
+  assert.equal((await loading)?.waits, 'requires');
   assert.deepEqual(running(), []);
   assert.ok(!g.log.includes('r-user setup'));
 });
@@ -403,11 +404,11 @@ test('enable offers the providers in the same prompt, and loads them first', asy
   await write('e-bank', { requires: { 'e-base': '1' } });
   await write('e-user', { requires: { 'e-bank': '1' } });
   const said = await run('root', ['enable'], { plugin: 'e-user' });
-  assert.match(said[0]!, /It needs \*\*`local\/e-base`\*\*, \*\*`local\/e-bank`\*\*: ✅ enables that too/);
-  assert.match(said.at(-1)!, /Enabled and loaded `local\/e-user`.*`local\/e-base` is enabled too/);
+  assert.match(said[0]!, /It needs \*\*`e-base`\*\*, \*\*`e-bank`\*\*\n✅ enables those too/);
+  assert.match(said.at(-1)!, /Enabled and loaded `e-user`[\s\S]*`e-base` is enabled too/);
   assert.deepEqual(running(), ['e-bank', 'e-base', 'e-user']);
   const info = await run('root', ['info'], { args: ['e-bank'] });
-  assert.match(info[0]!, /"Needs".*e-base.*"Needed by".*e-user/);
+  assert.match(info[0]!, /\nNeeds\n.*e-base.*\nNeeded by\n.*e-user/);
 });
 
 test('enable offers to start a provider an admin stopped, also one behind a waiting provider', async () => {
@@ -418,9 +419,9 @@ test('enable offers to start a provider an admin stopped, also one behind a wait
   await run('admin', ['stop'], { plugin: 'v-base' });
   assert.deepEqual(running(), []);
   const said = await run('root', ['enable'], { plugin: 'v-user' });
-  assert.match(said[0]!, /It needs \*\*`local\/v-base`\*\*, now stopped: ✅ starts that too/);
+  assert.match(said[0]!, /It needs \*\*`v-base`\*\*, now stopped\n✅ starts that too/);
   assert.doesNotMatch(said[0]!, /It will wait/);
-  assert.match(said.at(-1)!, /Enabled and loaded `local\/v-user`.*`local\/v-base` is started too/);
+  assert.match(said.at(-1)!, /Enabled and loaded `v-user`[\s\S]*`v-base` is started too/);
   assert.deepEqual(running(), ['v-bank', 'v-base', 'v-user']);
   assert.equal((await repos.stoppedPlugins()).size, 0);
 });
@@ -428,8 +429,8 @@ test('enable offers to start a provider an admin stopped, also one behind a wait
 test('enable with a provider nobody has, or a clashing one: waits, or nothing is enabled', async () => {
   await write('n-user', { requires: { 'n-bank': '1' } });
   const said = await run('root', ['enable'], { plugin: 'n-user' });
-  assert.match(said[0]!, /It will wait, not load: .*no plugin here provides it/);
-  assert.match(said.at(-1)!, /didn't load: waiting for `n-bank`/);
+  assert.match(said[0]!, /It will wait, and can't load yet:\n.*no plugin here provides it/);
+  assert.match(said.at(-1)!, /Enabled `n-user`, but it can't load yet\nWaiting for `n-bank`/);
 
   await write('x-taken', { command: 'taken' });
   await write('x-bank', { command: 'taken' });
@@ -437,7 +438,7 @@ test('enable with a provider nobody has, or a clashing one: waits, or nothing is
   await enable('local/x-taken');
   await load('local/x-taken');
   const refused = await run('root', ['enable'], { plugin: 'x-user' });
-  assert.match(refused.at(-1)!, /Not enabled: `local\/x-user`/);
+  assert.match(refused.at(-1)!, /Not enabled: `x-user`/);
   const on = await repos.enabledPaths();
   assert.ok(!on.has('local/x-bank') && !on.has('local/x-user'));
 });
@@ -447,11 +448,11 @@ test('stop names what goes with it; an admin can’t stop what a protected plugi
   await write('o-user', { requires: { 'o-bank': '1' } });
   await up('local/o-user', 'local/o-bank');
   await repos.setProtected('o-user', 'root');
-  assert.match((await run('admin', ['stop'], { plugin: 'o-bank' }, ADMIN))[0]!, /Can't stop it: `o-user` is protected/);
+  assert.match((await run('admin', ['stop'], { plugin: 'o-bank' }, ADMIN))[0]!, /^Can't stop `o-bank`\n`o-user` is protected/);
   assert.deepEqual(running(), ['o-bank', 'o-user']);
-  assert.match((await run('admin', ['stop'], { plugin: 'o-bank' }))[0]!, /`local\/o-user` needs it and stops too/);
+  assert.match((await run('admin', ['stop'], { plugin: 'o-bank' }))[0]!, /This needs it and stops too, until it's back:\n`o-user`/);
   assert.deepEqual(running(), []);
-  assert.match((await run('admin', ['start'], { plugin: 'o-bank' }, ADMIN)).at(-1)!, /Dependent plugins also started:\\n`local\/o-user`/);
+  assert.match((await run('admin', ['start'], { plugin: 'o-bank' }, ADMIN)).at(-1)!, /Dependent plugins also started:\n`o-user`/);
   assert.deepEqual(running(), ['o-bank', 'o-user']);
 });
 
@@ -474,7 +475,7 @@ test('changing a provider’s id restarts its dependents with it', async () => {
   await up('local/i-user', 'local/i-bank');
   g.log = [];
   const said = await run('root', ['id'], { plugin: 'i-bank', id: 'i-vault' });
-  assert.match(said[0]!, /`local\/i-user` uses it: stopped and started again/);
+  assert.match(said[0]!, /`i-user` uses it: stopped and started again/);
   assert.deepEqual(running(), ['i-bank', 'i-user']);
   assert.deepEqual(
     g.log.filter((l: string) => /stop|factory/.test(l)),

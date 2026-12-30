@@ -1,4 +1,5 @@
 import { audit } from './audit.js';
+import type { Command } from './plugin.js';
 
 /* Helpers shared by the !root and !admin command groups. */
 
@@ -10,6 +11,25 @@ export const recorder =
   (source: string) =>
   (ctx: { user: { id: string; username: string } }, action: string, target: string, details?: Record<string, unknown>) =>
     audit(source, { action, actor: ctx.user, target, details });
+
+/** Show the bot as typing while `work` runs: for a wait with nothing on screen yet. It lasts about 10 seconds at a time. */
+export async function whileTyping<T>(ctx: { typing: () => Promise<void> }, work: () => Promise<T>): Promise<T> {
+  const type = () => void ctx.typing().catch(() => {});
+  type();
+  const timer = setInterval(type, 8_000);
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+/**
+ * The core's own commands of a group, needing Embed Links (their replies are cards). On each one, not on the group:
+ * plugins' commands are mounted there too, and would inherit it.
+ */
+export const withEmbeds = (list: Command[]): Command[] =>
+  list.map((c) => ({ ...c, botPermissions: [...new Set([...(c.botPermissions ?? []), 'EmbedLinks' as const])] }));
 
 const SOURCE: Record<string, string> = {
   env: 'env',

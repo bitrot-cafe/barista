@@ -403,7 +403,7 @@ test('paginate refuses an empty list', async () => {
   await assert.rejects(harness().menus().api.paginate([]), /at least one page/);
 });
 
-test("a core prompt answered ✅ stops listening and takes its reactions off at once; its text is the caller's to edit", async () => {
+test('a core prompt answered ✅ stops listening and takes its reactions off at once; its question stays, without the hint', async () => {
   const h = harness();
   const before = openMenus();
   const caller = {
@@ -418,5 +418,5 @@ test("a core prompt answered ✅ stops listening and takes its reactions off at 
   assert.equal(ok, true);
   assert.deepEqual(h.last().reactions, []);
   assert.equal(openMenus(), before);
-  assert.match(h.last().content, /^Enable it\?\n\n✅ to go ahead/, 'quiet: not edited');
+  assert.equal(h.last().content, 'Enable it?');
 });

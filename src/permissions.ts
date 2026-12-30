@@ -1,4 +1,4 @@
-import type { Channel, Guild, GuildMember, PermissionString } from '@fluxerjs/core';
+import type { Channel, Guild, GuildMember, Message, PermissionString } from '@fluxerjs/core';
 import type { Caller } from './context.js';
 import { needsGuild } from './options.js';
 import { type BotCommand, requiredRolesOf } from './registry.js';
@@ -227,6 +227,15 @@ async function findMissingPermissions(caller: Caller, command: BotCommand) {
   missing.bot = await check(async () => guild.members.me ?? guild.members.fetchMe(), command.botPermissions);
   missing.user = await check(() => memberOf(caller), command.userPermissions);
   return missing;
+}
+
+/** Whether the bot can send embeds where `at` is (a message, or a channel), going by what's cached; null if that doesn't tell. */
+export function canEmbed(at: Pick<Message, 'client' | 'guildId' | 'channelId'>): boolean | null {
+  if (!at.guildId) return true;
+  const guild = at.client.guilds?.get(at.guildId);
+  const channel = guild?.channels.get(at.channelId);
+  const me = guild?.members.me;
+  return me && channel ? me.permissionsIn(channel as Parameters<GuildMember['permissionsIn']>[0]).has('EmbedLinks') : null;
 }
 
 /** The API refused for lack of a permission (403). */

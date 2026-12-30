@@ -85,7 +85,7 @@ export function waitingReason(meta: PluginMeta): string {
     }
     const off = disabledPlugins.filter((d) => d.meta && declaredId(d.meta) === id);
     if (!off.length) return [`${needText(id, range)} (not enabled)`];
-    return [`${needText(id, range)} (${off.some((d) => d.stopped) ? 'stopped by an admin' : "it isn't loaded either"})`];
+    return [`${needText(id, range)} (${off.some((d) => d.kind === 'stopped') ? 'stopped by an admin' : "it isn't loaded either"})`];
   });
   return why.length ? `waiting for ${why.join(', ')}` : 'what it needs is running now; start it again';
 }
@@ -123,18 +123,23 @@ export function stopLayers(): LoadedPlugin[][] {
   return layers;
 }
 
-/** For the prompt of a stop: what goes with it. Empty if nothing does. */
-export function stopsToo(paths: string[]): string {
-  const also = [...new Set(paths.flatMap(dependentsOf))].filter((p) => !paths.includes(p.path)).map((p) => `\`${p.path}\``);
-  if (!also.length) return '';
-  return `\n⚠️ ${also.join(', ')} ${also.length > 1 ? 'need it and stop' : 'needs it and stops'} too, until it's back.`;
+/** For the prompt of a stop: what goes with it. Empty if nothing does. `label`: what to call a plugin. */
+export function stopsToo(paths: string[], label: (path: string) => string): string[] {
+  const also = [...new Set(paths.flatMap(dependentsOf))].filter((p) => !paths.includes(p.path)).map((p) => `\`${label(p.path)}\``);
+  if (!also.length) return [];
+  return ['', `⚠️ ${also.length > 1 ? 'These need it and stop' : 'This needs it and stops'} too, until it's back:`, ...also];
 }
 
 /** After a stop: the plugins that stopped with it but not cleanly. */
-export const uncleanText = (unclean: { path: string; problem: string }[] = [], prefix = '') =>
+export const uncleanLines = (unclean: { path: string; problem: string }[] = [], label: (path: string) => string, prefix: string) =>
   unclean.length
-    ? ` Stopped with it, but not cleanly: ${unclean.map((u) => `\`${u.path}\` (${u.problem})`).join(', ')}. They can't start again until the bot restarts (\`${prefix}root restart\`).`
-    : '';
+    ? [
+        '',
+        '⚠️ Stopped with it, but not cleanly:',
+        ...unclean.map((u) => `\`${label(u.path)}\`: ${u.problem}`),
+        `They can't start again until the bot restarts: \`${prefix}root restart\``,
+      ]
+    : [];
 
 /**
  * What enabling `folder` takes: the providers to bring up with it (each before what needs it), enabled or, if an

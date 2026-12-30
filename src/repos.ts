@@ -617,7 +617,8 @@ export type PendingUpdate = {
   to: string;
   count: number;
   commits: string[];
-  depsChanged: boolean;
+  /** Every file that differs, as paths in the repo (a moved one under both). */
+  files: string[];
   /** Plugins as they'll be after the update (read from git, before checking out). */
   plugins: PluginAt[];
   /** And as they are now (at `from`), to compare their settings. */
@@ -661,6 +662,29 @@ async function pluginsAt(name: string, commit: string) {
   return found;
 }
 
+/** Files outside every plugin's folder that can't change how one runs. */
+const HARMLESS = /^(\.github\/|\.gitignore$|LICENSE)|\.md$/i;
+
+/**
+ * Which of an update's plugins have a changed file of their own, and whether something they may share changed (a
+ * common folder, the repo's package.json).
+ */
+export function pluginChanges(u: Pick<PendingUpdate, 'name' | 'files' | 'plugins' | 'before'>) {
+  const changed = new Set<string>();
+  let shared = false;
+  // "" for a repo that is one plugin: every file is its own.
+  const folders = [...new Set([...u.plugins, ...u.before].map((p) => p.path))].map((path) => ({
+    path,
+    dir: path.slice(u.name.length + 1),
+  }));
+  for (const file of u.files) {
+    const own = folders.filter((f) => !f.dir || file.startsWith(`${f.dir}/`));
+    for (const f of own) changed.add(f.path);
+    if (!own.length && !HARMLESS.test(file)) shared = true;
+  }
+  return { changed, shared };
+}
+
 /**
  * Fetch and describe what an update would change. Repos already up to date are left out. A repo that
  * can't be fetched or read (unreachable host, deleted branch) is reported in `failed` and doesn't stop
@@ -686,7 +710,7 @@ export async function previewUpdates(only?: string): Promise<{ pending: PendingU
         to,
         count: Number(await git(dir, 'rev-list', '--count', range)),
         commits: (await git(dir, 'log', '--format=%h %s', '-n', '10', range)).split('\n').filter(Boolean),
-        depsChanged: (await git(dir, 'diff', '--name-only', from, to, '--', '*package.json', '*package-lock.json')) !== '',
+        files: (await git(dir, 'diff', '--name-only', '--no-renames', '-z', from, to)).split('\0').filter(Boolean),
         plugins: withIds(await pluginsAt(r.name, to), ids),
         before: withIds(await pluginsAt(r.name, from), ids),
       });

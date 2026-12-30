@@ -1,7 +1,9 @@
 import { type Client, EmbedBuilder, type Guild, type GuildMember, type PermissionString } from '@fluxerjs/core';
 import { who } from './admin-util.js';
 import { audit } from './audit.js';
+import { card, type Card, type Line, sentence } from './card.js';
 import { isId } from './checks.js';
+import { confirm } from './confirm.js';
 import { coreSettings } from './core-settings.js';
 import { rearmJobs } from './jobs.js';
 import { createLogger } from './logger.js';
@@ -37,8 +39,8 @@ import { clip, code, plain } from './text.js';
  * Which plugins are on, who may use an everyday command and where, and the guild's own settings. The rules
  * themselves are in rules.ts, and applied in permissions.ts, guard.ts and jobs.ts.
  *
- * Text replies name roles and users as code, never as mentions: the client sets no allowedMentions, so a mention
- * would ping. Mentions are for embeds.
+ * Results name roles and users as code; only the rules list mentions them. The client sets no allowedMentions, so
+ * a mention outside an embed would ping.
  */
 
 const log = createLogger('community');
@@ -48,6 +50,9 @@ async function record(ctx: CommandContext, action: string, target: string, detai
   log.info(`${action} ${target} in guild ${ctx.guildId} by ${who(ctx)}`, details);
   await audit('community', { action, actor: ctx.user, guildId: ctx.guildId, target, details });
 }
+
+/** A refusal: what didn't happen, and why. */
+const refusal = (what: string, why: string) => card('bad', [what, sentence(why)]);
 
 async function guildOf(ctx: CommandContext): Promise<Guild> {
   const guild = await ctx.guild();
@@ -85,43 +90,42 @@ const flip = (on: boolean): Command => ({
     const guildId = ctx.guildId!;
     const id = (ctx.options.plugin as string).toLowerCase();
     const found = pluginById(id) ?? (switchedOff(guildId).has(id) ? { id } : null);
-    if (!found) return ctx.reply(`No plugin ${code(id)} here. \`${ctx.prefix}community plugins\` lists them.`);
+    if (!found) return ctx.reply(card('bad', [`No plugin ${code(id)} here`, `\`${ctx.prefix}community plugins\` lists them.`]));
     const { running } = found as { running?: LoadedPlugin };
     // Root protected it so that it keeps running: also in each server. The same for what it needs, as far as that's
     // running: a protected plugin waiting for one that isn't has nothing running here to protect.
-    const refusal =
+    const refused =
       (await protectionRefusal(ctx.user, id, 'switch it on or off')) ??
       (running ? await dependentsRefusal(ctx.user, running.path, 'switch on or off what it needs') : null);
-    if (refusal) return ctx.reply(`Can't do that: ${refusal}.`);
+    if (refused) return ctx.reply(refusal(`Can't switch ${code(id)} ${on ? 'on' : 'off'}`, refused));
 
     const users = running ? dependentsOf(running.path) : [];
     const before = new Set(users.filter((p) => offIn(p.load, guildId)));
     if (!(await switchPlugin(guildId, id, on, who(ctx)))) {
       const because = on && running ? offBecause(running.load, guildId) : [];
-      if (because.length) return ctx.reply(`${code(id)} is off here because it needs ${ids(because)}: switch that on.`);
-      return ctx.reply(`${code(id)} is already ${on ? 'on' : 'off'} here.`);
+      if (because.length) return ctx.reply(card('bad', [`${code(id)} is off here`, `It needs ${ids(because)}: switch that on.`]));
+      return ctx.reply(card('plain', `${code(id)} is already ${on ? 'on' : 'off'} here.`));
     }
     if (on) rearmJobs(); // its jobs for this guild waited
     await record(ctx, `community.plugin.${on ? 'on' : 'off'}`, id);
 
-    const lines: string[] = [];
+    const lines: Line[] = [];
     const still = on && running ? offBecause(running.load, guildId) : [];
     lines.push(
-      still.length
-        ? `${code(id)} isn't switched off anymore, but stays off here: it needs ${ids(still)}, which is off.`
-        : `${code(id)} is ${on ? 'on again' : 'off'} in this server.`,
+      ...(still.length
+        ? [`${code(id)} isn't switched off anymore, but stays off here`, `It needs ${ids(still)}, which is off.`]
+        : [`${code(id)} is ${on ? 'on again' : 'off'} in this server`]),
     );
     const changed = users.filter((p) => before.has(p) !== offIn(p.load, guildId)).map((p) => p.load.id);
-    if (changed.length) lines.push(on ? `On again with it: ${ids(changed)}.` : `Off with it, since they need it: ${ids(changed)}.`);
+    if (changed.length) lines.push('', on ? `On again with it: ${ids(changed)}.` : `Off with it, since they need it: ${ids(changed)}.`);
     if (on) for (const p of users) if (offIn(p.load, guildId)) lines.push(`${code(p.load.id)} stays off: ${stateIn(p, guildId).slice(3)}.`);
-    return ctx.reply(lines.join('\n'));
+    return ctx.reply(card(still.length ? 'bad' : 'ok', lines));
   },
 });
 
 const pluginsCmd: Command = {
   name: 'plugins',
   description: 'The plugins in this server, on or off.',
-  botPermissions: ['EmbedLinks'],
   run: async (ctx) => {
     const guildId = ctx.guildId!;
     const lines = [...plugins]
@@ -135,7 +139,7 @@ const pluginsCmd: Command = {
     for (const id of [...named].sort())
       if (!plugins.some((p) => p.meta.id === id))
         lines.push(`**${id}** · ${switchedOff(guildId).has(id) ? '⚫ off, and ' : ''}not running now`);
-    if (!lines.length) return ctx.reply('No plugins are running.');
+    if (!lines.length) return ctx.reply(card('plain', 'No plugins are running.'));
     const pages = chunk(lines, 20);
     return paginate(ctx, pages.length, (page) =>
       new EmbedBuilder()
@@ -311,14 +315,14 @@ const setting = (effect: 'allow' | 'deny'): Command => ({
   run: async (ctx) => {
     const guildId = ctx.guildId!;
     const target = readTarget(ctx.options.target as string, guildId, ctx.prefix);
-    if (typeof target === 'string') return ctx.reply(`Not set: ${target}.`);
+    if (typeof target === 'string') return ctx.reply(refusal('Not set', target));
     const principal = await readPrincipal(ctx, ctx.options.principal as string);
-    if (typeof principal === 'string') return ctx.reply(`Not set: ${principal}.`);
+    if (typeof principal === 'string') return ctx.reply(refusal('Not set', principal));
 
     let grants: PermissionString[] = [];
     if (effect === 'allow' && (principal.type === 'user' || principal.type === 'role')) {
       if (!covered(target).length)
-        return ctx.reply(`Not set: ${code(targetText(target))} isn't running, so what it needs can't be checked.`);
+        return ctx.reply(refusal('Not set', `${code(targetText(target))} isn't running, so what it needs can't be checked`));
       grants = permissionsOf(target);
       // Nobody hands out what they don't have. Guild-wide: a channel's overwrite mustn't become everywhere's.
       if (!(await hasRole(ctx.user, 'root'))) {
@@ -326,7 +330,7 @@ const setting = (effect: 'allow' | 'deny'): Command => ({
         const lacking = grants.filter((p) => !member?.permissions.has(p));
         if (lacking.length)
           return ctx.reply(
-            `Not set: ${code(targetText(target))} needs ${labels(lacking)}, which you don't have in this whole server yourself.`,
+            refusal('Not set', `${code(targetText(target))} needs ${labels(lacking)}, which you don't have in this whole server yourself`),
           );
       }
     }
@@ -335,16 +339,16 @@ const setting = (effect: 'allow' | 'deny'): Command => ({
     try {
       before = await setRule(guildId, rule, who(ctx));
     } catch (error) {
-      return ctx.reply(`Not set: ${(error as Error).message}.`);
+      return ctx.reply(refusal('Not set', (error as Error).message));
     }
     await record(ctx, 'community.rule.set', targetText(target), { effect, ...principal, ...(grants.length ? { grants } : {}) });
     const names = await naming(ctx, [rule]);
     const notes = [
-      grants.length ? ` They don't need ${labels(grants)} for it.` : '',
-      before && before.effect !== effect ? ` It was ${before.effect}.` : '',
-      target.type === 'plugin' ? ' A rule on one of its commands goes before this one.' : '',
+      grants.length > 0 && `They don't need ${labels(grants)} for it.`,
+      before && before.effect !== effect && `It was ${before.effect}.`,
+      target.type === 'plugin' && 'A rule on one of its commands goes before this one.',
     ];
-    return ctx.reply(`Set: ${ruleText(rule, names)}.${notes.join('')}`);
+    return ctx.reply(card('ok', ['Rule set', ruleText(rule, names), ...notes]));
   },
 });
 
@@ -356,27 +360,38 @@ const clearCmd: Command = {
   run: async (ctx) => {
     const guildId = ctx.guildId!;
     const target = readTarget(ctx.options.target as string, guildId, ctx.prefix);
-    if (typeof target === 'string') return ctx.reply(`Nothing removed: ${target}.`);
+    if (typeof target === 'string') return ctx.reply(refusal('Nothing removed', target));
     const typed = (ctx.options.principal as string).trim();
     const about = rulesIn(guildId).filter((r) => sameTarget(r.target, target));
-    if (!about.length) return ctx.reply(`There are no rules on ${code(targetText(target))}.`);
+    if (!about.length) return ctx.reply(card('plain', `There are no rules on ${code(targetText(target))}.`));
+    let answer = (content: Card): Promise<unknown> => ctx.reply(content);
     let principal: Principal | undefined;
     if (typed.toLowerCase() === 'all') {
-      if (!(await ctx.confirm(`Remove all ${about.length} rule(s) on ${code(targetText(target))}?`))) return;
+      const names = await naming(ctx, about);
+      const { ok, no, prompt } = await confirm(
+        ctx,
+        card('ask', [`Remove every rule on ${code(targetText(target))}?`, '', ...about.map((r) => `• ${ruleText(r, names)}`)]),
+      );
+      if (!ok) return void (await prompt.edit(no()));
+      answer = (content) => prompt.edit(content);
     } else {
       // One that's gone from the server is still known by its ID.
       const id = /(\d+)>?$/.exec(typed)?.[1];
       const byId = id ? about.find((r) => r.principal.id === id) : undefined;
       const read = byId?.principal ?? (await readPrincipal(ctx, typed));
-      if (typeof read === 'string') return ctx.reply(`Nothing removed: ${read}.`);
+      if (typeof read === 'string') return ctx.reply(refusal('Nothing removed', read));
       principal = read;
-      if (!about.some((r) => samePrincipal(r.principal, read))) return ctx.reply(`There's no such rule on ${code(targetText(target))}.`);
+      if (!about.some((r) => samePrincipal(r.principal, read)))
+        return ctx.reply(card('plain', `There's no such rule on ${code(targetText(target))}.`));
     }
     const gone = await clearRules(guildId, target, principal);
     for (const r of gone) await record(ctx, 'community.rule.clear', targetText(target), { effect: r.effect, ...r.principal });
     const names = await naming(ctx, gone);
-    return ctx.reply(
-      gone.length === 1 ? `Removed: ${ruleText(gone[0]!, names)}.` : `Removed ${gone.length} rules on ${code(targetText(target))}.`,
+    await answer(
+      card('ok', [
+        gone.length === 1 ? 'Rule removed' : `Removed ${gone.length} rules on ${code(targetText(target))}`,
+        ...gone.map((r) => ruleText(r, names)),
+      ]),
     );
   },
 };
@@ -391,9 +406,9 @@ const checkCmd: Command = {
   ],
   run: async (ctx) => {
     const target = readTarget(ctx.options.target as string, ctx.guildId!, ctx.prefix);
-    if (typeof target === 'string') return ctx.reply(`Can't check: ${target}.`);
+    if (typeof target === 'string') return ctx.reply(refusal("Can't check", target));
     const found = target.type === 'command' ? resolveCommand(target.name.split(' ')[0]!, target.name.split(' ').slice(1)) : null;
-    if (!found || found.args.length) return ctx.reply(`Can't check: name a command, not ${code(targetText(target))}.`);
+    if (!found || found.args.length) return ctx.reply(refusal("Can't check", `name a command, not ${code(targetText(target))}`));
     const { command } = found;
     const member = ctx.options.user as GuildMember;
     const channel = ctx.options.channel as Named;
@@ -412,7 +427,7 @@ const checkCmd: Command = {
           : command.userPermissions?.length
             ? `no rule decides it, and they have ${labels(command.userPermissions)}`
             : 'no rule decides it, and everyone can by default';
-      return ctx.reply(`✅ ${what}\nAllowed: ${why}.`);
+      return ctx.reply(card('ok', [`✅ ${what}`, `Allowed: ${why}.`]));
     }
     const off = access.why === 'off' ? offBecause(command.load!, ctx.guildId!) : [];
     const lacks = access.by ? uncovered(access.by) : [];
@@ -424,7 +439,7 @@ const checkCmd: Command = {
       role: access.say?.replace(/^🔒 /, ''),
       guild: access.say?.replace(/^🔒 /, ''),
     }[access.why];
-    return ctx.reply(`⛔ ${what}\nNot allowed: ${why}${/[.)]$/.test(why ?? '') ? '' : '.'}`);
+    return ctx.reply(card('bad', [`⛔ ${what}`, `Not allowed: ${why}${/[.)]$/.test(why ?? '') ? '' : '.'}`]));
   },
 };
 
@@ -432,7 +447,6 @@ const rulesCmd: Command = {
   name: 'rules',
   description: 'Who may use which command in this server, and where: every rule, or those that decide about one target.',
   options: [{ ...targetOption, required: false }],
-  botPermissions: ['EmbedLinks'],
   run: async (ctx) => {
     const guildId = ctx.guildId!;
     let list = rulesIn(guildId);
@@ -440,7 +454,7 @@ const rulesCmd: Command = {
     let title = 'Rules in this server';
     if (typed) {
       const target = readTarget(typed, guildId, ctx.prefix);
-      if (typeof target === 'string') return ctx.reply(`Can't show them: ${target}.`);
+      if (typeof target === 'string') return ctx.reply(refusal("Can't show them", target));
       // Its own, and what applies when those don't: its group's and its plugin's.
       const [first, ...rest] = target.name.split(' ');
       const command = target.type === 'command' ? resolveCommand(first!, rest)?.command : undefined;
@@ -450,9 +464,10 @@ const rulesCmd: Command = {
     }
     if (!list.length)
       return ctx.reply(
-        typed
-          ? `No rules on ${code(typed)}: its own permissions decide.`
-          : `No rules. \`${ctx.prefix}help community rules\` shows how to set one.`,
+        card('plain', [
+          typed ? `No rules on ${code(typed)}` : 'No rules',
+          typed ? 'Its own permissions decide.' : `\`${ctx.prefix}help community rules\` shows how to set one.`,
+        ]),
       );
     const names = await naming(ctx, list);
     const byTarget = new Map<string, Rule[]>();
@@ -527,12 +542,11 @@ const configCmd: Command = {
   name: 'config',
   description: "This server's own settings: the bot's (prefix, time zone, ...) and its plugins'.",
   options: [{ name: 'scope', type: 'string', required: false, description: 'Only `core`, or one plugin by its id' }],
-  botPermissions: ['EmbedLinks'],
   run: async (ctx) => {
     const guildId = ctx.guildId!;
     const only = ctx.options.scope as string | undefined;
     const list = guildScopes().filter((s) => !only || s === only);
-    if (!list.length) return ctx.reply(`No settings for a server under ${code(only ?? 'core')}.`);
+    if (!list.length) return ctx.reply(card('plain', `No settings for a server under ${code(only ?? 'core')}.`));
     const blocks = list.flatMap((scope) =>
       perGuildKeys(scope).map(({ key, def }) => `**${scope} ${key}** · ${shown(def, scope, key, guildId)}\n*${plain(def.description)}*`),
     );
@@ -558,26 +572,26 @@ const configCmd: Command = {
       run: async (ctx) => {
         const guildId = ctx.guildId!;
         const { scope, key } = ctx.options as { scope: string; key: string };
-        const refusal = await settingRefusal(ctx, scope, key);
-        if (refusal) return ctx.reply(`Not set: ${refusal}.`);
+        const refused = await settingRefusal(ctx, scope, key);
+        if (refused) return ctx.reply(refusal('Not set', refused));
         const def = definitionsOf(scope)[key]!;
         let value = (ctx.options.value as string).replace(/^(["'])([\s\S]*)\1$/, '$2');
         if (!value) return ctx.usage();
         if (def.type === 'id') {
           value = /^<(?:@&|@!?|#)(\d+)>$/.exec(value.trim())?.[1] ?? value.trim();
           if (isId(value) && (await isElsewhere(ctx.client, value, guildId)))
-            return ctx.reply(`Not set: ${code(value)} isn't in this server.`);
+            return ctx.reply(refusal('Not set', `${code(value)} isn't in this server`));
         }
         // Every server shares the bot's API rate limit, so the bot-wide cooldown is the least there is.
         const least = coreSettings.cooldown();
         if (scope === 'core' && key === 'cooldown' && Number(value) < least)
-          return ctx.reply(`Not set: a server's cooldown can't be shorter than the bot's, ${least} seconds.`);
+          return ctx.reply(refusal('Not set', `a server's cooldown can't be shorter than the bot's, ${least} seconds`));
         try {
           const stored = await setSetting(scope, key, value, who(ctx), guildId);
           await record(ctx, 'community.setting.set', `${scope}.${key}`, { value: stored });
-          return ctx.reply(`Set **${scope}.${key}** to ${code(String(stored))} in this server.`);
+          return ctx.reply(card('ok', [`Set \`${scope}.${key}\` in this server`, code(String(stored))]));
         } catch (error) {
-          return ctx.reply(`Not set: ${(error as Error).message}.`);
+          return ctx.reply(refusal('Not set', (error as Error).message));
         }
       },
     },
@@ -591,14 +605,14 @@ const configCmd: Command = {
       run: async (ctx) => {
         const guildId = ctx.guildId!;
         const { scope, key } = ctx.options as { scope: string; key: string };
-        const refusal = await settingRefusal(ctx, scope, key);
-        if (refusal) return ctx.reply(`Not changed: ${refusal}.`);
+        const refused = await settingRefusal(ctx, scope, key);
+        if (refused) return ctx.reply(refusal('Not changed', refused));
         try {
           await unsetSetting(scope, key, guildId);
           await record(ctx, 'community.setting.unset', `${scope}.${key}`);
-          return ctx.reply(`**${scope}.${key}** is now ${shown(definitionsOf(scope)[key]!, scope, key, guildId)}.`);
+          return ctx.reply(card('ok', [`\`${scope}.${key}\` is back`, `Now: ${shown(definitionsOf(scope)[key]!, scope, key, guildId)}`]));
         } catch (error) {
-          return ctx.reply(`Not changed: ${(error as Error).message}.`);
+          return ctx.reply(refusal('Not changed', (error as Error).message));
         }
       },
     },
@@ -612,6 +626,7 @@ export const communityGroup: Command = {
   guildOnly: true,
   userPermissions: ['ManageGuild'],
   cooldown: 0,
+  botPermissions: ['EmbedLinks'], // nothing of a plugin's is mounted here
   subcommands: [pluginsCmd, rulesCmd, configCmd],
 };
 

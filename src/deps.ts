@@ -181,19 +181,37 @@ export async function install(p: PluginFolder, info: DepsInfo) {
 /** Local plugins' dependencies are approved automatically (BARISTA_AUTO_INSTALL_LOCAL_DEPS=true): you wrote them. */
 export const autoApproveLocal = () => isOn(readEnv('BARISTA_AUTO_INSTALL_LOCAL_DEPS'));
 
-/** What root is asked to approve, for a prompt. */
+/** `items` joined, as many as fit in `max` characters, then how many more. */
+function some(items: string[], max: number) {
+  let n = 0;
+  for (let length = 0; n < items.length && length + items[n]!.length + 2 <= max; n++) length += items[n]!.length + 2;
+  return [...items.slice(0, n), ...(n < items.length ? [`and ${items.length - n} more`] : [])].join(', ');
+}
+
+/**
+ * What root is asked to approve, for a prompt. What runs comes first and is never cut here; the lists that only
+ * inform are. The prompt itself must still check that it all fits.
+ */
 export function describeDeps(path: string, info: DepsInfo) {
-  const direct = info.direct.map((d) => code(`${d.name}@${d.version}`)).join(', ') || '—';
   const notRun = info.scripts.filter((s) => !info.allowed.includes(s));
   return [
-    `**Dependencies of \`${path}\`:** ${direct} (${info.total} package${info.total === 1 ? '' : 's'} in total)`,
+    `**Dependencies of \`${path}\`** · ${info.total} package${info.total === 1 ? '' : 's'} in total`,
     info.allowed.length ? `⚠️ Install scripts that **will run**: ${info.allowed.map((s) => `\`${s}\``).join(', ')}` : '',
-    notRun.length ? `Install scripts that won't run (not in its allowScripts): ${notRun.map((s) => `\`${s}\``).join(', ')}` : '',
     info.elsewhere.length
-      ? `⚠️ Not from the npm registry: ${info.elsewhere
-          .slice(0, 10)
-          .map((s) => code(s, 100))
-          .join(', ')}${info.elsewhere.length > 10 ? `, and ${info.elsewhere.length - 10} more` : ''}`
+      ? `⚠️ Not from the npm registry: ${some(
+          info.elsewhere.map((s) => code(s, 100)),
+          1000,
+        )}`
+      : '',
+    some(
+      info.direct.map((d) => code(`${d.name}@${d.version}`)),
+      1000,
+    ) || '—',
+    notRun.length
+      ? `Install scripts that won't run (not in its allowScripts): ${some(
+          notRun.map((s) => `\`${s}\``),
+          300,
+        )}`
       : '',
     `They run inside the bot, with its token and data. Approve only code you trust.`,
   ]

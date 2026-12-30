@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { cardText } from './say.js';
 import { once } from 'node:events';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -106,11 +107,8 @@ const client = {
   on() {},
   off() {},
 };
-const textOf = (r: unknown): string => {
-  if (typeof r === 'string') return r;
-  const { content = '', embeds = [] } = r as { content?: string; embeds?: { toJSON?: () => unknown }[] };
-  return content + embeds.map((e) => JSON.stringify(e.toJSON?.() ?? e)).join('');
-};
+/** Cards, but for the dispatcher's refusals and an unknown `!help` topic. */
+const read = (r: unknown) => (typeof r === 'string' && /^(🔒|⏳|No command or plugin called)/u.test(r) ? r : cardText(r));
 /** What the bot said to `content` from `author`. */
 async function say(content: string, author: string = ALICE, channelId = GENERAL): Promise<string[]> {
   const replies: unknown[] = [];
@@ -128,7 +126,7 @@ async function say(content: string, author: string = ALICE, channelId = GENERAL)
     resolveGuild: async () => guild,
   };
   await handleMessage(m as never, 'bot');
-  return replies.map(textOf);
+  return replies.map(read);
 }
 
 // --- Plugins ---
@@ -305,7 +303,7 @@ test('off through what it requires, at two levels; back with it, unless off itse
   assert.equal(api.isEnabledIn(null), true);
   assert.equal(await did('!buy'), 'silence');
   assert.match(await did('!community plugins', MANAGER), /shop.*off, because it needs `bank`/);
-  assert.match(await did('!community plugins on shop', MANAGER), /`shop` is off here because it needs `bank`/);
+  assert.match(await did('!community plugins on shop', MANAGER), /^`shop` is off here\nIt needs `bank`/);
   await did('!community plugins off mall', MANAGER);
   const back = await did('!community plugins on bank', MANAGER);
   assert.match(back, /On again with it: `shop`\./);
@@ -324,48 +322,48 @@ test('protected: only root switches it, or what it needs; its settings here are 
   assert.match(await did('!community plugins off sync', MANAGER), /`sync` is protected: only bot root/);
   assert.match(await did('!community plugins off dir', MANAGER), /`sync` is protected: only bot root/);
   assert.match(await did(`!community config set sync channel ${GENERAL}`, MANAGER), /protected/);
-  assert.match(await did('!community rules deny everyone plugin:sync', MANAGER), /Set: deny everyone/);
+  assert.match(await did('!community rules deny everyone plugin:sync', MANAGER), /^Rule set\ndeny everyone/);
   assert.match(await did('!community plugins off sync', ROOT), /is off/);
   assert.match(await did('!community plugins on sync', MANAGER), /protected/);
 });
 
 test('allow: refused without the permission guild-wide, a channel one included; root may; then it works', async () => {
   const allow = '!community rules allow @Emoters addemote';
-  assert.match(await did(allow, MANAGER), /say what `@Emoters` is/);
+  assert.match(await did(allow, MANAGER), /^Not set\nSay what `@Emoters` is/);
   const good = '!community rules allow role:emoters !ae';
   assert.match(await did(good, MANAGER), /Create emoji.*you don't have/);
   inChannel[MANAGER] = ['CreateExpressions'];
   assert.match(await did(good, MANAGER), /Create emoji.*you don't have/);
-  assert.match(await did(good, ROOT), /Set: allow `@Emoters` `addemote`.*don't need \*\*Create emoji/);
+  assert.match(await did(good, ROOT), /^Rule set\nallow `@Emoters` `addemote`\nThey don't need \*\*Create emoji/);
   assert.equal(await did('!addemote', EMOTER), 'addemote');
   guildPerms[MANAGER] = ['ManageGuild', 'CreateExpressions'];
-  assert.match(await did(`!community rules allow <@&${R_BANNER}> plugin:addemote`, MANAGER), /Set/);
+  assert.match(await did(`!community rules allow <@&${R_BANNER}> plugin:addemote`, MANAGER), /^Rule set/);
   assert.match(await did('!community rules deny role:emoters addemote', MANAGER), /It was allow/);
   assert.equal(rules.rulesIn(G).length, 2);
 });
 
 test('principals: every form, this guild’s only; targets: groups, unknown ones, bot-role commands', async () => {
   const deny = async (who: string, target = 'quote') => did(`!community rules deny ${who} ${target}`, MANAGER);
-  assert.match(await deny('@everyone'), /Set: deny everyone `quote`/);
-  assert.match(await deny(G), /Set: deny everyone/, 'the everyone role’s ID');
-  assert.match(await deny('everywhere'), /Set: deny everywhere/);
+  assert.match(await deny('@everyone'), /^Rule set\ndeny everyone `quote`/);
+  assert.match(await deny(G), /^Rule set\ndeny everyone/, 'the everyone role’s ID');
+  assert.match(await deny('everywhere'), /^Rule set\ndeny everywhere/);
   assert.match(await deny('"role:Game Night"'), /`@Game Night`/);
   assert.match(await deny(R_MUTED), /`@Muted`/);
   assert.match(await deny(`<#${GENERAL}>`), /`#general`/);
   assert.match(await deny('channel:emotes'), /`#emotes`/);
   assert.match(await deny('category:fun'), /`category Fun`/);
-  assert.match(await deny(THREAD), /Set/);
-  assert.match(await deny(`<@${ALICE}>`), /Set: deny `11`/);
+  assert.match(await deny(THREAD), /^Rule set/);
+  assert.match(await deny(`<@${ALICE}>`), /^Rule set\ndeny `11`/);
   assert.match(await deny('role:twin'), /matches 2: .*504.*505/);
-  assert.match(await deny('901'), /nothing in this server/, 'another guild’s role');
-  assert.match(await deny(`<#${SECRET}>`), /no channel/);
-  assert.match(await deny(SECRET), /nothing in this server/);
-  assert.match(await deny('general'), /say what/);
+  assert.match(await deny('901'), /Nothing in this server/, 'another guild’s role');
+  assert.match(await deny(`<#${SECRET}>`), /No channel/);
+  assert.match(await deny(SECRET), /Nothing in this server/);
+  assert.match(await deny('general'), /Say what/);
   assert.match(await deny('everyone', 'plugin:quotes'), /goes before this one/);
-  assert.match(await deny('everyone', 'quotes'), /no command `quotes`; for the whole plugin, `plugin:quotes`/);
-  assert.match(await deny('everyone', 'quote nope'), /no command/);
-  assert.match(await deny('everyone', 'admin config'), /bot roles decide/);
-  assert.match(await deny('everyone', 'community'), /bot roles decide/);
+  assert.match(await deny('everyone', 'quotes'), /No command `quotes`; for the whole plugin, `plugin:quotes`/);
+  assert.match(await deny('everyone', 'quote nope'), /No command/);
+  assert.match(await deny('everyone', 'admin config'), /Bot roles decide/);
+  assert.match(await deny('everyone', 'community'), /Bot roles decide/);
   const list = await did('!community rules', MANAGER);
   assert.match(list, /deny <@&501>/);
   assert.match(list, /\*\*plugin:quotes\*\*/);
@@ -376,13 +374,13 @@ test('clear; inactive rules are listed and can still be cleared; the limit', asy
   const list = await did('!community rules', MANAGER);
   assert.match(list, /that role is gone/);
   assert.match(list, /gone cmd\*\* · inactive/);
-  assert.match(await did('!community rules clear 777 quote', MANAGER), /Removed/);
-  assert.match(await did('!community rules clear everyone gone cmd', MANAGER), /Removed/);
+  assert.match(await did('!community rules clear 777 quote', MANAGER), /^Rule removed\n/);
+  assert.match(await did('!community rules clear everyone gone cmd', MANAGER), /^Rule removed\n/);
   assert.match(await did('!community rules clear everywhere quote', MANAGER), /no such rule/);
   assert.equal(rules.rulesIn(G).length, 1);
   for (let i = 1; i < rules.MAX_RULES; i++) await put(rule('deny', `user:${1000 + i}`, 'quote'));
   await assert.rejects(put(rule('deny', 'user:5', 'quote')), /200 rules/);
-  assert.match(await did('!community rules allow everyone quote', MANAGER), /Set/, 'replacing one is fine');
+  assert.match(await did('!community rules allow everyone quote', MANAGER), /^Rule set/, 'replacing one is fine');
 });
 
 test('check says what decides', async () => {
@@ -397,7 +395,7 @@ test('check says what decides', async () => {
   assert.match(await check(EMOTER, 'addemote'), /doesn't cover \*\*Create emoji/);
   await rules.switchPlugin(G, 'quotes', false, 't');
   assert.match(await check(ALICE, 'quote add'), /`quotes` is off in this server/);
-  assert.match(await check('99', 'quote add'), /couldn't find a member/);
+  assert.match(await check('99', 'quote add'), /^Couldn't find a member/);
 });
 
 test('config: this server only; another server’s channel or role, a lower cooldown and bot-wide keys are refused', async () => {
@@ -408,17 +406,17 @@ test('config: this server only; another server’s channel or role, a lower cool
     locked: { type: 'string', description: 'x', perGuild: true, rootOnly: true },
   });
   const set = (text: string, by = MANAGER) => did(`!community config set ${text}`, by);
-  assert.match(await set(`daily channel <#${EMOTES}>`), /Set \*\*daily\.channel\*\*/);
+  assert.match(await set(`daily channel <#${EMOTES}>`), /^Set `daily\.channel` in this server\n/);
   assert.equal(getSetting('daily', 'channel', G), EMOTES);
   assert.equal(getSetting('daily', 'channel'), undefined);
   for (const id of [SECRET, OTHER, '901']) assert.match(await set(`daily channel ${id}`), /isn't in this server/, id);
   assert.match(await set('daily wide x'), /isn't a setting a server can change/);
   assert.match(await set('daily locked x'), /bot root/);
   assert.match(await set('core status x'), /isn't a setting a server/);
-  assert.match(await set('core timezone Europe/Berlin'), /Set/);
+  assert.match(await set('core timezone Europe/Berlin'), /^Set `core\.timezone`/);
   assert.equal(coreSettings.timezone(G), 'Europe/Berlin');
   assert.match(await set('core cooldown 2'), /can't be shorter than the bot's, 5 seconds/);
-  assert.match(await set('core cooldown 20'), /Set/);
+  assert.match(await set('core cooldown 20'), /^Set `core\.cooldown`/);
   assert.equal(coreSettings.cooldown(G), 20);
   await setSetting('core', 'cooldown', '30', 't');
   assert.equal(coreSettings.cooldown(G), 30, 'raised bot-wide since');

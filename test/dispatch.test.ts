@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { Events, type Message } from '@fluxerjs/core';
+import { textOf } from './say.js';
 import type { Command, CommandContext } from '../src/plugin.js';
 
 // See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
@@ -215,7 +216,7 @@ test('subcommands (and their aliases): rest is what follows the whole path', asy
   await send('!grp s\tz');
   assert.deepEqual(last(), { name: 'grp sub', args: ['z'], rest: 'z', invokedAs: 'grp s' });
   const replies = await send('!grp'); // a group alone lists what's in it
-  assert.match(String(replies[0]), /!grp sub/);
+  assert.match(textOf(replies[0]), /^!grp\n`!grp sub/);
 });
 
 test('cooldowns: charged when the use counted; refunded by refund() or usage(); released when it throws', async () => {
@@ -329,9 +330,9 @@ test('typed options: parsed into ctx.options; wrong input gets one line and the 
   gives = 0;
   const wrong = await send(`!give <@${BOB}> 5000`);
   assert.equal(wrong.length, 1);
-  assert.equal(wrong[0], '`amount` must be 1 to 1000\nUsage: `!give <user> [amount] [dry] [reason...]`');
-  assert.match(String((await send(`!give ${GHOST}`))[0]), /couldn't find a user `999999999999999999`/, 'a failed lookup');
-  assert.match(String((await send('!give'))[0]), /`user` is missing/);
+  assert.equal(textOf(wrong[0]), '`amount` must be 1 to 1000.\nUsage: `!give <user> [amount] [dry] [reason...]`');
+  assert.match(textOf((await send(`!give ${GHOST}`))[0]), /Couldn't find a user `999999999999999999`/, 'a failed lookup');
+  assert.match(textOf((await send('!give'))[0]), /`user` is missing/);
   assert.equal(gives, 0);
 
   // Nothing was charged: this one runs.
@@ -362,7 +363,7 @@ test('phone punctuation: ask (yes, no, timeout), fix, refuse; the cooldown is ch
       gives = 0;
       promptAnswer = answer;
       const replies = await send(typed);
-      assert.match(String(replies[0]), /Did you mean `!give 111111111111111111 "7" --dry`\?/);
+      assert.match(textOf(replies[0]), /Did you mean `!give 111111111111111111 "7" --dry`\?/);
       assert.equal(gives, 0, `declined: ${answer}`);
     }
     promptAnswer = '✅';
@@ -392,6 +393,26 @@ test('phone punctuation: ask (yes, no, timeout), fix, refuse; the cooldown is ch
     promptAnswer = null;
     punctuationPrompt.timeoutMs = 60_000;
     await setSetting('core', 'punctuation', 'ask', 't');
+  }
+});
+
+test('usage where the bot can’t embed: as text; asked first only when the cache can’t say', async () => {
+  for (const cached of [false, null]) {
+    const { m, replies } = message('!grp', { guildId: GUILD });
+    const tries: boolean[] = [];
+    const { reply } = m;
+    (m as any).reply = async (r: { embeds?: unknown[] }) => {
+      tries.push(!!r.embeds?.length);
+      if (r.embeds?.length) throw new Error('Missing Permissions');
+      return reply(r as never);
+    };
+    const me = { permissionsIn: () => ({ has: () => false }) };
+    const guild = { channels: new Map([['c1', {}]]), members: { me } };
+    (m as any).client = { ...client, guilds: new Map(cached === null ? [] : [[GUILD, guild]]) };
+    (m as any).content = `<@${BOT}> grp`;
+    await handleMessage(m, BOT);
+    assert.deepEqual(tries, cached === null ? [true, false] : [false]);
+    assert.match((replies[0] as { content: string }).content, /grp sub/);
   }
 });
 

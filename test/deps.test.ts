@@ -59,9 +59,14 @@ test('lockfile: direct dependencies, production package count, and which install
   assert.deepEqual(info.allowed, ['sharp']);
   assert.match(info.lockHash, /^[0-9a-f]{64}$/);
   const text = describeDeps('local/p', info);
-  assert.match(text, /`sharp@0\.35\.5`, `tiny@1\.0\.2` \(5 packages in total\)/);
+  assert.match(text, /5 packages in total\n.*will run.*\n`sharp@0\.35\.5`, `tiny@1\.0\.2`\n/);
   assert.match(text, /will run\*\*: `sharp`/);
   assert.match(text, /won't run.*`evil`/);
+  // Long names can't push out what will run: that's first, and the list of names is cut.
+  const direct = Array.from({ length: 60 }, (_, i) => ({ name: `${'x'.repeat(200)}${i}`, version: '1.0.0' }));
+  const long = describeDeps('local/p', { ...info, direct });
+  assert.ok(long.length < 2000, `${long.length}`);
+  assert.match(long, /will run\*\*: `sharp`\n[^\n]*and \d+ more\n/);
 
   assert.throws(() => parseLock('nope'), /isn't valid JSON/);
   assert.throws(() => parseLock(JSON.stringify({ lockfileVersion: 1, dependencies: {} })), /too old/);

@@ -209,10 +209,10 @@ test('a value in the file wins over chat, the database and the default, and can�
   assert.deepEqual(resolve('pinned', 'mode'), { value: 'b', source: 'db', envName: '' });
   defineSettings('pinned', defs, { file: new Map([['mode', 'c']]) });
   assert.deepEqual(resolve('pinned', 'mode'), { value: 'c', source: 'file', envName: '' });
-  await assert.rejects(setSetting('pinned', 'mode', 'd', 't'), /mode is set in config\/pinned\.yaml; change it there/);
-  await assert.rejects(unsetSetting('pinned', 'mode'), /mode is set in config\/pinned\.yaml/);
+  await assert.rejects(setSetting('pinned', 'mode', 'd', 't'), /`mode` is set in config\/pinned\.yaml; change it there/);
+  await assert.rejects(unsetSetting('pinned', 'mode'), /`mode` is set in config\/pinned\.yaml/);
   defineSettings('pinned', { key: { type: 'string', description: 'x', secret: true } });
-  await assert.rejects(setSetting('pinned', 'key', 'x', 't'), /key is a secret: set it in config\/pinned\.yaml/);
+  await assert.rejects(setSetting('pinned', 'key', 'x', 't'), /`key` is a secret: set it in config\/pinned\.yaml/);
 });
 
 test('a missing required setting blocks loading and keeps the settings declared; setting it, then start, loads it', async () => {
@@ -220,7 +220,7 @@ test('a missing required setting blocks loading and keeps the settings declared;
   const failed = await loadLate(folder, client);
   assert.equal(
     failed?.reason,
-    "`channel` is required and isn't set. Set it with `!admin config set needy channel <value>`, then `!admin plugins start needy`.",
+    "`channel` is required and isn't set. Set it with `!admin config set needy channel <value>`, then `!admin plugins start needy`",
   );
   assert.ok(!plugins.some((p) => p.path === 'local/needy'));
   assert.ok(scopes().includes('needy'), 'declared, so it can be set');
@@ -233,7 +233,7 @@ test('the missing-setting messages: a secret points at the file, a group names i
   const secret = await plugin('secretive', { config: { key: { type: 'string', description: 'x', required: true, secret: true } } });
   assert.equal(
     (await loadLate(secret, client))?.reason,
-    '`key` is required. Set it in `config/secretive.yaml`, then `!admin plugins start secretive`.',
+    '`key` is required. Set it in `config/secretive.yaml`, then `!admin plugins start secretive`',
   );
   const either = await plugin('either', {
     config: { a: { type: 'string', description: 'x', secret: true }, b: { type: 'string', description: 'x', secret: true } },
@@ -241,7 +241,7 @@ test('the missing-setting messages: a secret points at the file, a group names i
   });
   assert.equal(
     (await loadLate(either, client))?.reason,
-    'one of `a` / `b` is required. Set it in `config/either.yaml`, then `!admin plugins start either`.',
+    'one of `a` / `b` is required. Set it in `config/either.yaml`, then `!admin plugins start either`',
   );
   // Filled in the file: loads.
   await writeFile(join(configDir, 'either.yaml'), 'a: ""\nb: "set"\n');
@@ -312,8 +312,7 @@ test('review: missing settings are their own flag (not "waiting for approval"), 
   const folder = await plugin('flagged', { config: { k: { type: 'string', description: 'x', required: true } } });
   awaitingApproval.set('local/flagged', { folder, info: {} as never });
   const failed = await loadLate(folder, client);
-  assert.equal(failed?.blocked, 'settings');
-  assert.ok(!failed?.waiting);
+  assert.equal(failed?.waits, 'setting');
   assert.ok(!awaitingApproval.has('local/flagged'));
 });
 
@@ -354,14 +353,12 @@ test('the update prompt names settings added, removed and newly required, and wh
   defineSettings('upd', before.config!);
   await setSetting('upd', 'kept', 'has a value', 't');
   const plugins = (meta: typeof before) => [{ path: 'local/upd', meta }];
-  const pending = [
-    { name: 'r', from: 'a', to: 'b', count: 1, commits: [], depsChanged: false, plugins: plugins(after), before: plugins(before) },
-  ];
+  const pending = [{ name: 'r', from: 'a', to: 'b', count: 1, commits: [], files: [], plugins: plugins(after), before: plugins(before) }];
   const { full: text, short } = await describeSettingsChanges(pending, new Set(['local/upd']), '!');
   assert.equal(
     text,
     '⚙️ `local/upd` settings: added `fresh`, `dflt`, `s1`, `s2` · removed `old` · now required: `kept`, `fresh`, `dflt` · now required: one of `s1` / `s2`\n' +
-      "  ⚠️ It won't load after the update until they're set: `fresh` is required and isn't set. Set it with `!admin config set upd fresh <value>`; one of `s1` / `s2` is required. Set it in `config/upd.yaml`.",
+      "⚠️ It won't load after the update until they're set: `fresh` is required and isn't set. Set it with `!admin config set upd fresh <value>`; one of `s1` / `s2` is required. Set it in `config/upd.yaml`.",
   );
   // The short form, for a prompt too long for the full one: a count, and what won't load.
   assert.equal(

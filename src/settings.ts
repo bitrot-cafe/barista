@@ -255,13 +255,13 @@ export async function setSetting(scope: string, key: string, raw: string, by: st
   if (def.secret)
     throw new Error(
       scope === 'core'
-        ? `${key} is a secret: set it with ${envNameFor(scope, key, def) || 'an environment variable'} (or _FILE)`
-        : `${key} is a secret: set it in ${configFileName(scope)}`,
+        ? `\`${key}\` is a secret: set it with ${envNameFor(scope, key, def) || 'an environment variable'} (or _FILE)`
+        : `\`${key}\` is a secret: set it in ${configFileName(scope)}`,
     );
-  if (guildId && !def.perGuild) throw new Error(`${key} is a bot-wide setting; it can't be set per guild`);
+  if (guildId && !def.perGuild) throw new Error(`\`${key}\` is a bot-wide setting; it can't be set per guild`);
   const r = resolve(scope, key, guildId);
-  if (r.source === 'env') throw new Error(`${key} is set by ${r.envName} in the environment; change or remove it there`);
-  if (r.source === 'file') throw new Error(`${key} is set in ${configFileName(scope)}; change it there`);
+  if (r.source === 'env') throw new Error(`\`${key}\` is set by ${r.envName} in the environment; change or remove it there`);
+  if (r.source === 'file') throw new Error(`\`${key}\` is set in ${configFileName(scope)}; change it there`);
   const value = parseFor(def, raw);
   const row = { guild_id: guildId, scope, key, value: JSON.stringify(value), updated_at: new Date().toISOString(), updated_by: by };
   await db()
@@ -278,7 +278,7 @@ export async function setSetting(scope: string, key: string, raw: string, by: st
 /** Remove a stored value (back to the bot-wide value, env or default). */
 export async function unsetSetting(scope: string, key: string, guildId = GLOBAL) {
   defOf(scope, key);
-  if (resolve(scope, key, guildId).source === 'file') throw new Error(`${key} is set in ${configFileName(scope)}; change it there`);
+  if (resolve(scope, key, guildId).source === 'file') throw new Error(`\`${key}\` is set in ${configFileName(scope)}; change it there`);
   await db().deleteFrom('settings').where('guild_id', '=', guildId).where('scope', '=', scope).where('key', '=', key).execute();
   stored.get(guildId)?.delete(id(scope, key));
 }

@@ -23,6 +23,7 @@ import {
   plugins,
   requiredRolesOf,
   type LoadedPlugin,
+  type WaitsFor,
 } from './registry.js';
 import { available, badExports, declaredId, providers, resolveRequires, stopLayers, usersOf, waitingReason } from './requires.js';
 import { enabledPaths, enabledPlugins, findPluginFolders, stoppedPlugins, type PluginFolder } from './repos.js';
@@ -144,8 +145,8 @@ export function findDuplicateIds(folders: { path: string; id?: string }[]) {
 }
 
 type Prepared = Plugin & { folder: PluginFolder; meta: PluginMeta; load: PluginLoad };
-/** `waiting`: for root to approve its dependencies; `blocked`: for a required setting or plugin. None is an error. */
-type Outcome = { plugin: Prepared } | { reason: string; waiting?: true; blocked?: 'settings' | 'requires' };
+/** `waits`: what for, if it's nothing wrong with it. */
+type Outcome = { plugin: Prepared } | { reason: string; waits?: WaitsFor };
 
 /** Record (or replace) why an enabled plugin isn't loaded. */
 function setDisabled(entry: DisabledPlugin) {
@@ -159,7 +160,7 @@ const waitingEntry = (path: string, meta: PluginMeta): DisabledPlugin => ({
   path,
   title: meta.title,
   meta,
-  waits: true,
+  kind: 'requires',
   get reason() {
     return waitingReason(meta);
   },
@@ -219,7 +220,10 @@ async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, '
   const declared = { ...meta, id: meta.declaredId ?? meta.id, declaredId: undefined };
   const from = `${JSON.stringify(declared)}\n${deps.state === 'none' ? '' : deps.info.lockHash}`;
   if (loadedFrom.has(path) && loadedFrom.get(path) !== from)
-    return { reason: 'its package.json or dependencies changed since it was loaded; restart the bot to load the new version' };
+    return {
+      reason: 'its package.json or dependencies changed since it was loaded; restart the bot to load the new version',
+      waits: 'restart',
+    };
   if (deps.state === 'approve' && folder.source === 'local' && autoApproveLocal()) {
     await approve(path, deps.info.lockHash, 'BARISTA_AUTO_INSTALL_LOCAL_DEPS');
     await audit('core', {
@@ -232,7 +236,10 @@ async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, '
   }
   if (deps.state === 'approve') {
     awaitingApproval.set(path, { folder, info: deps.info });
-    return { reason: `waiting for bot root to approve its dependencies (\`root plugins approve ${path}\`)`, waiting: true };
+    return {
+      reason: `waiting for bot root to approve its dependencies (\`${coreSettings.prefix()}root plugins approve ${path}\`)`,
+      waits: 'approval',
+    };
   }
   if (deps.state === 'install') {
     try {
@@ -247,10 +254,10 @@ async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, '
   // them (from package.json: safe), and `admin plugins start` then loads it.
   const missing = missingMessage(meta);
   if (missing)
-    return { reason: `${missing}${settings.unwritable && needsFile(meta) ? ` (${settings.unwritable})` : ''}`, blocked: 'settings' };
+    return { reason: `${missing}${settings.unwritable && needsFile(meta) ? ` (${settings.unwritable})` : ''}`, waits: 'setting' };
   // Settled here, for as long as this load lasts.
   const { uses, missing: lacks } = resolveRequires(meta, running());
-  if (lacks.length) return { reason: waitingReason(meta), blocked: 'requires' };
+  if (lacks.length) return { reason: waitingReason(meta), waits: 'requires' };
   // Its code runs from here on, as this plugin (guard.ts): what it starts and breaks is blamed on it.
   registerPluginDir(folder.dir, path);
   // Stack frames name the real path: a symlinked folder is registered under both.
@@ -425,11 +432,11 @@ export async function loadPlugins() {
     log.error("Can't read the enabled plugins from the database; starting without plugins", error);
     return new Map<string, null>();
   });
-  const off = (path: string, reason: string, title?: string, waiting = false) => {
-    if (waiting) createLogger(path, 'plugin').warn(`Not loaded yet: ${reason}`);
+  const off = (path: string, reason: string, title?: string, waits?: WaitsFor) => {
+    if (waits) createLogger(path, 'plugin').warn(`Not loaded yet: ${reason}`);
     else createLogger(path, 'plugin').error(`Not loaded: ${reason}`);
     const meta = folders.find((f) => f.path === path)?.meta;
-    setDisabled({ path, title, reason, meta });
+    setDisabled({ path, title, reason, meta, kind: waits ?? 'failed' });
   };
   // Waiting for a plugin it requires: said at the end, when it's known what happened to that one.
   const wait = (path: string, meta: PluginMeta) => setDisabled(waitingEntry(path, meta));
@@ -439,7 +446,7 @@ export async function loadPlugins() {
     if (stopped(path)) {
       log.info(`Not loading ${path}: it's stopped`);
       const folder = folders.find((f) => f.path === path);
-      setDisabled({ path, title: folder?.title, reason: STOPPED, meta: folder?.meta, stopped: true });
+      setDisabled({ path, title: folder?.title, reason: STOPPED, meta: folder?.meta, kind: 'stopped' });
       // Its settings, so they can be changed while it's stopped (often why it was stopped).
       if (folder?.meta) {
         const { problem } = await declareSettings(folder.meta, path);
@@ -463,8 +470,8 @@ export async function loadPlugins() {
     }
     if (id) seen.add(id);
     const outcome = await prepare(folder, () => candidates);
-    if ('reason' in outcome && outcome.blocked === 'requires') wait(folder.path, folder.meta!);
-    else if ('reason' in outcome) off(folder.path, outcome.reason, folder.title, outcome.waiting || !!outcome.blocked);
+    if ('reason' in outcome && outcome.waits === 'requires') wait(folder.path, folder.meta!);
+    else if ('reason' in outcome) off(folder.path, outcome.reason, folder.title, outcome.waits);
     else candidates.push(outcome.plugin);
   }
 
@@ -487,7 +494,7 @@ export async function loadPlugins() {
       wait(c.folder.path, c.meta);
     } else register(c);
   }
-  for (const d of disabledPlugins) if (d.waits) createLogger(d.path, 'plugin').warn(`Not loaded yet: ${d.reason}`);
+  for (const d of disabledPlugins) if (d.kind === 'requires') createLogger(d.path, 'plugin').warn(`Not loaded yet: ${d.reason}`);
 
   // Roles in permissions.yaml that neither the core nor any plugin present (enabled or not) declares:
   // most likely a typo, which would silently grant nothing.
@@ -516,7 +523,7 @@ export const STOPPED = 'stopped by an admin';
 const registeredPaths = () => pathsIn(() => true);
 
 /** Why a late load didn't happen. `refused`: it can't coexist with what's loaded (clash, duplicate id). */
-export type LateFailure = { reason: string; refused?: true; waiting?: true; blocked?: 'settings' | 'requires' };
+export type LateFailure = { reason: string; refused?: true; waits?: WaitsFor };
 
 const inFlight = new Map<string, Promise<LateFailure | null>>();
 
@@ -543,7 +550,8 @@ export function loadLate(folder: PluginFolder, client: Client): Promise<LateFail
  * and after a stop: of two plugins declaring one id, the other may now be the one meant. Never throws.
  */
 export async function loadWaiting(client: Client) {
-  const ready = () => disabledPlugins.filter((d) => d.waits && d.meta && !resolveRequires(d.meta, providers()).missing.length);
+  const ready = () =>
+    disabledPlugins.filter((d) => d.kind === 'requires' && d.meta && !resolveRequires(d.meta, providers()).missing.length);
   if (!ready().length) return;
   try {
     // From disk: still enabled, not stopped meanwhile, and under the id it has now.
@@ -567,11 +575,11 @@ async function doLoadLate(folder: PluginFolder, client: Client): Promise<LateFai
   const failed = (f: LateFailure) => {
     // What list and approve show from now on.
     setDisabled(
-      f.blocked === 'requires' && folder.meta
+      f.waits === 'requires' && folder.meta
         ? waitingEntry(folder.path, folder.meta)
-        : { path: folder.path, title: folder.title, reason: f.reason, meta: folder.meta },
+        : { path: folder.path, title: folder.title, reason: f.reason, meta: folder.meta, kind: f.waits ?? 'failed' },
     );
-    if (!f.waiting) awaitingApproval.delete(folder.path);
+    if (f.waits !== 'approval') awaitingApproval.delete(folder.path);
     createLogger(folder.path, 'plugin').warn(`Not loaded: ${f.reason}`);
     return f;
   };
@@ -591,7 +599,7 @@ async function doLoadLate(folder: PluginFolder, client: Client): Promise<LateFai
   // is seen here or finds this plugin among the ones to stop first.
   if (![...outcome.plugin.load.uses.values()].every(available)) {
     closeLoad(outcome.plugin.load, 'a plugin it requires was stopped');
-    return failed({ reason: waitingReason(outcome.plugin.meta), blocked: 'requires' });
+    return failed({ reason: waitingReason(outcome.plugin.meta), waits: 'requires' });
   }
   const loaded = register(outcome.plugin);
   awaitingApproval.delete(folder.path);
@@ -645,7 +653,7 @@ export function unloadPlugin(path: string, { force = false, stoppedReason }: { f
     const p = plugins.find((x) => x.path === path);
     if (!p) return { loaded: false };
     const { unclean, ...result } = await stopWithUsers(p, force, (x) =>
-      stoppedReason ? { path, title: x.meta.title, reason: stoppedReason, meta: x.meta, stopped: true } : null,
+      stoppedReason ? { path, title: x.meta.title, reason: stoppedReason, meta: x.meta, kind: 'stopped' } : null,
     );
     return { ...result, ...(unclean.length ? { unclean } : {}) };
   });
