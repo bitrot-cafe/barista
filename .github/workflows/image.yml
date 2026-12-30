@@ -1,13 +1,13 @@
 # Build the production image and publish it to GitHub Container Registry.
 #   Tag v1.2.3  -> ghcr.io/bitrot-cafe/barista:1.2.3, :1.2, :1, :latest (pin one of these in deployments)
-#   Push master -> ghcr.io/bitrot-cafe/barista:edge, :sha-<short>      (testing only)
+#   Push main   -> ghcr.io/bitrot-cafe/barista:edge, :sha-<short>      (testing only)
 # Plugins aren't in the image; they're mounted at runtime.
 # Actions are pinned by commit, with the release in a comment: a tag can be moved to other code.
 name: image
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:

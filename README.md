@@ -626,7 +626,7 @@ Run development on its own Fluxer application, so testing never touches the real
 
 | | Production (Barista) | Development (Bartender) |
 |---|---|---|
-| Runs from | a pinned release image (`deploy/`) | the **`:edge`** image (every push to `master`), or this checkout (`podman compose up`) for hot reload |
+| Runs from | a pinned release image (`deploy/`) | the **`:edge`** image (every push to `main`), or this checkout (`podman compose up`) for hot reload |
 | Token | its own application | a separate application |
 | Prefix | `!` | `??` (`BARISTA_PREFIX=??`), so it can share guilds without answering the same commands |
 | Guilds | the real ones | a dev guild, plus real ones for realistic tests |
