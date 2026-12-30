@@ -1,4 +1,4 @@
-name: bitbot-dev # distinct from the production project "bitbot"
+name: barista-dev # distinct from the production project "barista"
 
 services:
   bot:

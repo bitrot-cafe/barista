@@ -132,7 +132,7 @@ export function findClashes(candidates: Candidate[], coreNames: Set<string>) {
   return reasons;
 }
 
-/** Enabled plugins that share a bitbot.id (their settings and data would mix): path -> reason. */
+/** Enabled plugins that share a barista.id (their settings and data would mix): path -> reason. */
 export function findDuplicateIds(folders: { path: string; id?: string }[]) {
   const byId = new Map<string, string[]>();
   for (const f of folders) if (f.id) byId.set(f.id, [...(byId.get(f.id) ?? []), f.path]);
@@ -198,16 +198,16 @@ async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, '
   if (!meta) return { reason: folder.problem ?? 'unreadable package.json' };
   const blocked = needsRestart.get(path);
   if (blocked) return { reason: `${blocked}; restart the bot to load it` };
-  // Checked before import, so an incompatible plugin's code never runs (unless BITBOT_DEBUG=true).
+  // Checked before import, so an incompatible plugin's code never runs (unless BARISTA_DEBUG=true).
   const check = checkApiVersion(meta.api);
   if (check.status === 'incompatible') {
-    if (!isDebug()) return { reason: `${check.reason}. Update the plugin, or set BITBOT_DEBUG=true to load it anyway` };
+    if (!isDebug()) return { reason: `${check.reason}. Update the plugin, or set BARISTA_DEBUG=true to load it anyway` };
     createLogger(path, 'plugin').warn(`Loading anyway (DEBUG mode): ${check.reason}`);
   }
   // fluxer.js is a second version, declared separately (version.ts); the same DEBUG escape applies.
   const fluxer = checkFluxerRange(meta.fluxer);
   if (fluxer.status === 'incompatible') {
-    if (!isDebug()) return { reason: `${fluxer.reason}. Update the plugin, or set BITBOT_DEBUG=true to load it anyway` };
+    if (!isDebug()) return { reason: `${fluxer.reason}. Update the plugin, or set BARISTA_DEBUG=true to load it anyway` };
     createLogger(path, 'plugin').warn(`Loading anyway (DEBUG mode): ${fluxer.reason}`);
   }
   // Dependencies: never installed without root's approval of this exact lockfile (deps.ts).
@@ -221,13 +221,13 @@ async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, '
   if (loadedFrom.has(path) && loadedFrom.get(path) !== from)
     return { reason: 'its package.json or dependencies changed since it was loaded; restart the bot to load the new version' };
   if (deps.state === 'approve' && folder.source === 'local' && autoApproveLocal()) {
-    await approve(path, deps.info.lockHash, 'BITBOT_AUTO_INSTALL_LOCAL_DEPS');
+    await approve(path, deps.info.lockHash, 'BARISTA_AUTO_INSTALL_LOCAL_DEPS');
     await audit('core', {
       action: 'plugin.approve',
       target: path,
-      details: { by: 'BITBOT_AUTO_INSTALL_LOCAL_DEPS', packages: deps.info.total, scripts: deps.info.allowed },
+      details: { by: 'BARISTA_AUTO_INSTALL_LOCAL_DEPS', packages: deps.info.total, scripts: deps.info.allowed },
     });
-    log.notice(`Dependencies of ${path} approved automatically (BITBOT_AUTO_INSTALL_LOCAL_DEPS)`);
+    log.notice(`Dependencies of ${path} approved automatically (BARISTA_AUTO_INSTALL_LOCAL_DEPS)`);
     deps = { state: 'install', info: deps.info };
   }
   if (deps.state === 'approve') {
@@ -389,7 +389,7 @@ function register({ folder, meta, ...prepared }: Prepared) {
   const undeclared = [...new Set(plugin.commands.flatMap(leaves).flatMap(requiredRolesOf))].filter((r) => !declared.has(r));
   if (undeclared.length) {
     createLogger(path, 'plugin').warn(
-      `Requires bot role(s) its package.json doesn't declare ("bitbot": { "roles": [...] }): ${undeclared.join(', ')}`,
+      `Requires bot role(s) its package.json doesn't declare ("barista": { "roles": [...] }): ${undeclared.join(', ')}`,
     );
   }
   const loaded = { ...plugin, path, source: folder.source, repo: folder.repo, meta };
@@ -402,12 +402,12 @@ function register({ folder, meta, ...prepared }: Prepared) {
 /**
  * Load the enabled plugins (TypeScript, run by tsx). Folders and their package.json are checked before
  * any plugin code runs; a broken plugin is logged and skipped. Clashing plugins are all disabled (see
- * findClashes, findDuplicateIds); with BITBOT_DEBUG=true the first one loaded wins instead.
+ * findClashes, findDuplicateIds); with BARISTA_DEBUG=true the first one loaded wins instead.
  */
 export async function loadPlugins() {
   if (safeMode) {
     log.warn(
-      `SAFE MODE (${safeModeReason}): no plugins are loaded. Disable the one causing trouble, then restart${safeModeReason === 'BITBOT_SAFE_MODE=true' ? ' without BITBOT_SAFE_MODE' : ''}.`,
+      `SAFE MODE (${safeModeReason}): no plugins are loaded. Disable the one causing trouble, then restart${safeModeReason === 'BARISTA_SAFE_MODE=true' ? ' without BARISTA_SAFE_MODE' : ''}.`,
     );
     return;
   }
@@ -480,7 +480,7 @@ export async function loadPlugins() {
     if (clash) {
       closeLoad(c.load, "it wasn't loaded");
       forgetSettings(c.meta.id);
-      off(c.folder.path, `${clash}. Disable one of them, or set BITBOT_DEBUG=true to load the first`, c.meta.title);
+      off(c.folder.path, `${clash}. Disable one of them, or set BARISTA_DEBUG=true to load the first`, c.meta.title);
     } else if ([...c.load.uses.values()].some((l) => l.closed)) {
       // One it requires lost a clash just now (providers come first here).
       closeLoad(c.load, "it wasn't loaded");

@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { type Client, Events } from '@fluxerjs/core';
 
-// See repos.test.ts: BITBOT_PLUGINS_DIR first, then dynamic imports.
-const root = await mkdtemp(join(tmpdir(), 'bitbot-requires-'));
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = `${root}/config`; // never the checkout's config/
+// See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
+const root = await mkdtemp(join(tmpdir(), 'barista-requires-'));
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = `${root}/config`; // never the checkout's config/
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const repos = await import('../src/repos.js');
 const { loadLate, loadPlugins, startPlugins, stopPlugins, timeouts, unloadPlugin } = await import('../src/loader.js');
@@ -60,7 +60,7 @@ async function write(name: string, { id = name, version = '1.0.0', requires, bod
   await mkdir(dir, { recursive: true });
   await writeFile(
     join(dir, 'package.json'),
-    JSON.stringify({ version, bitbot: { api: '0.9', fluxer: '3', id, ...(requires ? { requires } : {}) } }),
+    JSON.stringify({ version, barista: { api: '0.9', fluxer: '3', id, ...(requires ? { requires } : {}) } }),
   );
   await writeFile(
     join(dir, 'index.ts'),
@@ -126,7 +126,7 @@ async function run(command: 'root' | 'admin', names: string[], options: Record<s
 }
 
 test('package.json: requires maps ids to ranges; anything else is a problem', () => {
-  const meta = (requires: unknown) => parseMeta(JSON.stringify({ bitbot: { api: '0.9', fluxer: '3', id: 'me', requires } })) as any;
+  const meta = (requires: unknown) => parseMeta(JSON.stringify({ barista: { api: '0.9', fluxer: '3', id: 'me', requires } })) as any;
   assert.deepEqual(meta({ economy: '^1.2' }).meta.requires, { economy: '^1.2' });
   assert.equal(meta({}).meta.requires, undefined);
   for (const bad of [
@@ -138,7 +138,7 @@ test('package.json: requires maps ids to ranges; anything else is a problem', ()
     { economy: '1`x' },
     { me: '1' },
   ])
-    assert.match(meta(bad).problem, /bitbot\.requires/, JSON.stringify(bad));
+    assert.match(meta(bad).problem, /barista\.requires/, JSON.stringify(bad));
 });
 
 test('startup: providers first, whatever the folder order; calls run as the provider, always async, args and results through', async () => {

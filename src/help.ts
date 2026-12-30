@@ -11,7 +11,7 @@ import { type BotCommand, commands, leaves, modules, plugins, requiredRolesOf } 
 
 const log = createLogger('help');
 
-/** `id`: a module's id or a plugin's path; `key`: what `!help <key>` takes (a plugin's bitbot.id). */
+/** `id`: a module's id or a plugin's path; `key`: what `!help <key>` takes (a plugin's barista.id). */
 export type Section = { title: string; id: string; key: string; description?: string; commands: BotCommand[] };
 
 /**
@@ -75,7 +75,7 @@ const escapeHtml = (s: string) =>
 
 /**
  * Write a static help page listing every command, if one is configured (setting core.help_page_path, or
- * BITBOT_HELP_PAGE_PATH). Call after plugins load.
+ * BARISTA_HELP_PAGE_PATH). Call after plugins load.
  * Returns the path written, or null if not configured or the write failed.
  */
 export async function writeHelpPage(botName: string): Promise<string | null> {

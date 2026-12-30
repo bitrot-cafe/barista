@@ -1,31 +1,31 @@
-# /opt/bitbot/compose.yaml: production, with Postgres. Its own compose project; no ports, outbound HTTPS only.
-#   /opt/bitbot/.env              bootstrap settings (root:docker 660), from deploy/env.example
-#   /opt/bitbot/secrets/          one file per secret (root:docker 640); see deploy/README.md
+# /opt/barista/compose.yaml: production, with Postgres. Its own compose project; no ports, outbound HTTPS only.
+#   /opt/barista/.env              bootstrap settings (root:docker 660), from deploy/env.example
+#   /opt/barista/secrets/          one file per secret (root:docker 640); see deploy/README.md
 #     bot_token                     the bot token
 #     postgres_password             the database password
-#     database_url                  postgres://bitbot:<password>@db:5432/bitbot
-#   /opt/bitbot/plugins/local/    your own plugins, if any (writable by uid 1000: the bot installs their
+#     database_url                  postgres://barista:<password>@db:5432/barista
+#   /opt/barista/plugins/local/    your own plugins, if any (writable by uid 1000: the bot installs their
 #                                 approved dependencies; it changes nothing else there)
-#   /opt/bitbot/plugins/repos/    plugin repo clones, managed by the bot (writable by uid 1000); which
+#   /opt/barista/plugins/repos/    plugin repo clones, managed by the bot (writable by uid 1000); which
 #                                 repos and plugins is in the database, so this folder can be rebuilt
-#   /opt/bitbot/public/           the generated help.html (writable by uid 1000), if help_page_path is set
-#   /opt/bitbot/config/           plugin config files, config/<id>.yaml: plugin secrets and pins (writable by
+#   /opt/barista/public/           the generated help.html (writable by uid 1000), if help_page_path is set
+#   /opt/barista/config/           plugin config files, config/<id>.yaml: plugin secrets and pins (writable by
 #                                 uid 1000: the bot creates them; you fill them in). Back it up with the database
-#   /opt/bitbot/pgdata/           Postgres data
-#   /opt/bitbot/permissions.yaml  who administers the bot (from permissions.example.yaml), read-only
+#   /opt/barista/pgdata/           Postgres data
+#   /opt/barista/permissions.yaml  who administers the bot (from permissions.example.yaml), read-only
 #
 # Small install without Postgres? Delete the `db` service, the database_url/postgres_password secrets
-# and depends_on, and mount ./data:/app/data instead: the bot then uses SQLite (sqlite:data/bitbot.db).
-name: bitbot
+# and depends_on, and mount ./data:/app/data instead: the bot then uses SQLite (sqlite:data/barista.db).
+name: barista
 
 services:
   bot:
-    image: ghcr.io/bitrot-cafe/bitbot:0.9.1 # pin a release tag; bump to upgrade
+    image: ghcr.io/bitrot-cafe/barista:0.10.0 # pin a release tag; bump to upgrade
     env_file: .env
     environment:
-      BITBOT_PLUGINS_DIR: /app/plugins
-      BITBOT_TOKEN_FILE: /run/secrets/bot_token
-      BITBOT_DATABASE_URL_FILE: /run/secrets/database_url
+      BARISTA_PLUGINS_DIR: /app/plugins
+      BARISTA_TOKEN_FILE: /run/secrets/bot_token
+      BARISTA_DATABASE_URL_FILE: /run/secrets/database_url
     secrets: [bot_token, database_url]
     volumes:
       - ./plugins/local:/app/plugins/local
@@ -47,14 +47,14 @@ services:
   db:
     image: postgres:17-alpine # pin the major; upgrading majors needs a dump/restore
     environment:
-      POSTGRES_USER: bitbot
-      POSTGRES_DB: bitbot
+      POSTGRES_USER: barista
+      POSTGRES_DB: barista
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets: [postgres_password]
     volumes:
       - ./pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U bitbot -d bitbot']
+      test: ['CMD-SHELL', 'pg_isready -U barista -d barista']
       interval: 5s
       timeout: 5s
       retries: 12

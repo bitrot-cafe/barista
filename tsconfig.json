@@ -11,7 +11,7 @@
     "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
-      "bitbot": ["./src/plugin.ts"]
+      "barista": ["./src/plugin.ts"]
     }
   },
   "include": ["src", "test", "examples", "builtin"]

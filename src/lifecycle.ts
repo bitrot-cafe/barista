@@ -36,7 +36,7 @@ export const setRestartForTests = (fn: ((why: string) => unknown) | null) => voi
 
 /**
  * Restart the bot, e.g. to load changed plugins (ES modules can't be cleanly unloaded).
- * Under `tsx watch` (the dev container and `pnpm dev` set BITBOT_WATCH=1): the watcher doesn't restart a
+ * Under `tsx watch` (the dev container and `pnpm dev` set BARISTA_WATCH=1): the watcher doesn't restart a
  * process that exits, so touch the entry file instead; the watcher then stops this process (SIGTERM, the
  * normal shutdown) and starts a fresh one.
  * Otherwise (production, plain `pnpm start`): exit, and the container's restart policy
@@ -47,7 +47,7 @@ export async function restart(why: string) {
     await restartOverride(why);
     return;
   }
-  if (process.env.BITBOT_WATCH === '1') {
+  if (process.env.BARISTA_WATCH === '1') {
     log.info(`Restarting (via the file watcher): ${why}`);
     const now = new Date();
     await utimes(fileURLToPath(new URL('./index.ts', import.meta.url)), now, now);

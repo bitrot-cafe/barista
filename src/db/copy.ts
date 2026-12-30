@@ -7,7 +7,7 @@ import { DATA_TABLES } from './schema.js';
  * Postgres → SQLite for a local copy. The target is migrated first and must be empty; the copy runs in
  * one transaction and row counts are checked afterwards.
  *
- *   pnpm db:copy --from sqlite:data/bitbot.db --to postgres://bitbot:secret@db:5432/bitbot
+ *   pnpm db:copy --from sqlite:data/barista.db --to postgres://barista:secret@db:5432/barista
  */
 
 const BATCH = 500;

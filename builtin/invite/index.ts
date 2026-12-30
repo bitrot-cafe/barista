@@ -1,5 +1,5 @@
 // !invite: DM a link that adds the bot to a server. Built in, not enabled by default.
-import type { PluginFactory } from 'bitbot';
+import type { PluginFactory } from 'barista';
 
 const plugin: PluginFactory = (bot) => ({
   commands: [

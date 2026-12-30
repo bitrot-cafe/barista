@@ -5,7 +5,7 @@ import { code } from './text.js';
 import { isId, isOff, isOn } from './checks.js';
 
 /*
- * Settings: typed values, declared per scope ("core", or a plugin's id: bitbot.id), stored in the database
+ * Settings: typed values, declared per scope ("core", or a plugin's id: barista.id), stored in the database
  * and editable from chat (!admin config).
  *
  * Resolution, highest wins: a pin (core: environment variable or NAME_FILE; a plugin: its config file,
@@ -26,9 +26,9 @@ export type SettingDef = {
   default?: SettingValue;
   /** The plugin/core can't work without it. A plugin with one missing isn't loaded. */
   required?: boolean;
-  /** Tokens, passwords: never stored in the database (core: BITBOT_<KEY>(_FILE); a plugin: config/<id>.yaml). */
+  /** Tokens, passwords: never stored in the database (core: BARISTA_<KEY>(_FILE); a plugin: config/<id>.yaml). */
   secret?: boolean;
-  /** Core settings only: `false` means no environment variable (otherwise BITBOT_<KEY> pins it, over the database). */
+  /** Core settings only: `false` means no environment variable (otherwise BARISTA_<KEY> pins it, over the database). */
   env?: false;
   /** For strings: a regular expression the whole value must match (it's anchored for you), e.g. "\\S{1,8}". */
   pattern?: string;
@@ -57,11 +57,11 @@ const stored = new Map<string, Map<string, SettingValue>>();
 const id = (scope: string, key: string) => `${scope}\u0000${key}`;
 
 /**
- * The env variable that pins a setting: BITBOT_<KEY> for a core setting, '' for none (`env: false`). Plugins
+ * The env variable that pins a setting: BARISTA_<KEY> for a core setting, '' for none (`env: false`). Plugins
  * never read the environment, so their settings have none.
  */
 export const envNameFor = (scope: string, key: string, def: SettingDef) =>
-  def.env === false || scope !== 'core' ? '' : `BITBOT_${key.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+  def.env === false || scope !== 'core' ? '' : `BARISTA_${key.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
 
 /** Names a derived one can't take: the fixed ones, and each with `_FILE` (readEnv's secret-file form). */
 const takenEnv = new Set(FIXED_ENV.flatMap((n) => [n, `${n}_FILE`]));
@@ -283,7 +283,7 @@ export async function unsetSetting(scope: string, key: string, guildId = GLOBAL)
   stored.get(guildId)?.delete(id(scope, key));
 }
 
-/** A plugin's config file, as named in messages (the documented name; BITBOT_CONFIG_DIR may move the folder). */
+/** A plugin's config file, as named in messages (the documented name; BARISTA_CONFIG_DIR may move the folder). */
 export const configFileName = (scope: string) => `config/${scope}.yaml`;
 
 /** What a scope lacks: required settings without a value, and requireOneOf groups with none set. */

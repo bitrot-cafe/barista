@@ -16,10 +16,10 @@ import { code } from './text.js';
  * Where plugins come from, and which ones load.
  *
  *   builtin/<plugin>            shipped in the image, versioned with the core (read-only)
- *   BITBOT_PLUGINS_DIR/local/<plugin>  yours: the bot only installs approved dependencies here (node_modules)
- *   BITBOT_PLUGINS_DIR/repos/<repo>/   git clones the bot manages: disposable, rebuilt from the database
+ *   BARISTA_PLUGINS_DIR/local/<plugin>  yours: the bot only installs approved dependencies here (node_modules)
+ *   BARISTA_PLUGINS_DIR/repos/<repo>/   git clones the bot manages: disposable, rebuilt from the database
  *
- * A plugin's path is its allowlist entry: "builtin/ping", "local/mine", "gh-bitrotcafe-bitbotplugins/whoami" (or just
+ * A plugin's path is its allowlist entry: "builtin/ping", "local/mine", "gh-bitrotcafe-baristaplugins/whoami" (or just
  * "<repo>" when the repo is itself one plugin). Only paths in the allowlist (plugins_enabled) load.
  *
  * Security: bot root can make the bot fetch and run code from any HTTPS repo. git and npm are run with
@@ -93,7 +93,7 @@ async function subfolders(dir: string): Promise<string[]> {
   ).sort();
 }
 
-/** The plugin in `dir`, or null if it isn't one (no package.json with a "bitbot" object). */
+/** The plugin in `dir`, or null if it isn't one (no package.json with a "barista" object). */
 async function readFolder(dir: string, path: string, source: PluginSource, repo?: string): Promise<PluginFolder | null> {
   const parsed = parseMeta(await readFile(join(dir, 'package.json'), 'utf8').catch(() => null));
   if (!parsed) return null;
@@ -194,7 +194,7 @@ export async function dataUnder(id: string, configExists: boolean) {
 }
 
 /**
- * Find a plugin by path ("gh-bitrotcafe-bitbotplugins/whoami"), id ("whoami") or folder name, if that's unambiguous.
+ * Find a plugin by path ("gh-bitrotcafe-baristaplugins/whoami"), id ("whoami") or folder name, if that's unambiguous.
  * Throws a readable reason.
  */
 export async function findPlugin(
@@ -333,8 +333,8 @@ function hostPart(hostname: string) {
 }
 
 /**
- * Check a repo URL and work out its folder name: `<host>-<owner>-<repo>` (github.com/bitrot-cafe/bitbot-plugins
- * → gh-bitrotcafe-bitbotplugins), each part cut to NAME_LIMITS; GitLab subgroups between owner and repo are
+ * Check a repo URL and work out its folder name: `<host>-<owner>-<repo>` (github.com/bitrot-cafe/barista-plugins
+ * → gh-bitrotcafe-baristaplugins), each part cut to NAME_LIMITS; GitLab subgroups between owner and repo are
  * left out. `name` (from --name) is used instead when given. Returns { name, url } or { error }.
  */
 export function parseRepoUrl(raw: string, name?: string): { name: string; url: string } | { error: string } {

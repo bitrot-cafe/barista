@@ -94,7 +94,7 @@ const config: Command = {
     const settings = describeScope(scope);
     const missing = settings.filter((s) => s.missing).length;
     const title = scopeTitle(scope, ctx.client, folders);
-    // "Breakbot's global settings (core)"; "Settings: Add Emote (addemote)" for a plugin.
+    // "Bartender's global settings (core)"; "Settings: Add Emote (addemote)" for a plugin.
     const heading = title ? `${clip(title, 100)} (${scope})` : scope;
     const embed = new EmbedBuilder().setTitle(scope === 'core' ? heading : `Settings: ${heading}`);
     // One block per setting in the description, a blank line apart: Fluxer packs fields with no gap between them.

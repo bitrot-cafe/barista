@@ -19,7 +19,7 @@ import type { SettingDef, SettingType, SettingValue } from './settings.js';
 import type { Json, Store } from './store.js';
 
 /*
- * The plugin API. This file is TYPES ONLY: plugins `import type { ... } from 'bitbot'` (erased at
+ * The plugin API. This file is TYPES ONLY: plugins `import type { ... } from 'barista'` (erased at
  * runtime) and get every runtime helper through the `bot` object passed to their factory. That way a
  * plugin works wherever its folder is mounted, with no import paths into the core.
  */
@@ -41,7 +41,7 @@ export type Command = {
   userPermissions?: PermissionString[];
   /**
    * A bot role (permissions.yaml) the caller must hold: 'root', 'admin', or a role your plugin declares
-   * in package.json ("bitbot": { "roles": [...] }). root holds every role. A top-level command needing
+   * in package.json ("barista": { "roles": [...] }). root holds every role. A top-level command needing
    * 'root' or 'admin' is mounted under that group (!admin <name>), so role-gated commands are grouped
    * the same way everywhere. Subcommands inherit it, and may add a stricter one of their own: a
    * subcommand with 'root' under an 'admin' command needs both (root holds both).
@@ -58,7 +58,7 @@ export type Command = {
   /**
    * How often it can be used. Seconds (per user), `{ seconds, per: 'user' | 'guild' | 'bot' }`, or a list
    * of those (all must allow it), e.g. once a day per guild: `{ seconds: 86_400, per: 'guild' }`.
-   * 0: no cooldown. Unset: the plugin's default ("bitbot": { "cooldown": ... } in package.json), else the
+   * 0: no cooldown. Unset: the plugin's default ("barista": { "cooldown": ... } in package.json), else the
    * bot's (setting core.cooldown, 5 s). Subcommands inherit it. Bot root and admins are exempt.
    */
   cooldown?: Cooldown;
@@ -316,7 +316,7 @@ export type Cooldown = number | CooldownLimit | CooldownLimit[];
 
 /**
  * What a plugin's factory returns: its code. Everything about the plugin (id, title, version, settings,
- * roles, default cooldown) is in its package.json, under "bitbot" (see the README), so the bot can list
+ * roles, default cooldown) is in its package.json, under "barista" (see the README), so the bot can list
  * and check plugins without running them.
  */
 export type Plugin = {
@@ -478,7 +478,7 @@ export type { Logger };
 export type BotAPI = {
   /**
    * The plugin API version this bot implements: the bot's own "major.minor". Declare what your plugin
-   * needs in its package.json, `"bitbot": { "api": "0.6" }`: same major, and at most this minor.
+   * needs in its package.json, `"barista": { "api": "0.6" }`: same major, and at most this minor.
    */
   apiVersion: string;
   /**
@@ -488,7 +488,7 @@ export type BotAPI = {
    */
   id: string;
   /**
-   * This plugin's settings, declared in its package.json ("bitbot": { "config": { ... } }). Readable
+   * This plugin's settings, declared in its package.json ("barista": { "config": { ... } }). Readable
    * anywhere, the factory included; read on use, since chat changes apply immediately.
    */
   config: PluginConfig;
@@ -497,7 +497,7 @@ export type BotAPI = {
   /** Logger labelled as this plugin in the log channel. */
   log: Logger;
   /**
-   * The functions of a plugin this one requires (`"bitbot": { "requires": { "economy": "^1.2" } }`, by the id
+   * The functions of a plugin this one requires (`"barista": { "requires": { "economy": "^1.2" } }`, by the id
    * it declares): `bot.plugin<EconomyApi>('economy').pay(user, 50)`. It's running for as long as this plugin
    * is. Call it from `setup` on: in the factory, the other plugin's own setup may not have run yet. Throws for a
    * plugin that isn't in `requires`.
@@ -530,7 +530,7 @@ export type BotAPI = {
    * Types are fine to import directly: `import type { Message } from '@fluxerjs/core'`.
    * fluxer.js isn't covered by the bot's API version: it's a second version, declared separately. A plugin
    * states the fluxer.js versions it works with as a semver range in its package.json
-   * (`"bitbot": { "fluxer": "3" }`), and isn't loaded on a bot whose fluxer.js is outside it. The bot moves
+   * (`"barista": { "fluxer": "3" }`), and isn't loaded on a bot whose fluxer.js is outside it. The bot moves
    * to a new fluxer.js major in a minor release (`!about` shows the version in use).
    */
   fluxer: typeof import('@fluxerjs/core');
@@ -581,7 +581,7 @@ export type BotAPI = {
 
 /**
  * What a plugin's index.ts default-exports:
- *   import type { PluginFactory } from 'bitbot';
+ *   import type { PluginFactory } from 'barista';
  *   const plugin: PluginFactory = (bot) => ({ commands: [...] });
  *   export default plugin;
  * It may be called more than once in one process (stopped, then started again), each time with a new

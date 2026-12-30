@@ -13,7 +13,7 @@ export const NONE = '';
 
 export type SettingsTable = {
   guild_id: string;
-  /** "core", or a plugin's id (bitbot.id). */
+  /** "core", or a plugin's id (barista.id). */
   scope: string;
   key: string;
   /** JSON-encoded value. */
@@ -24,7 +24,7 @@ export type SettingsTable = {
 };
 
 export type KvTable = {
-  /** A plugin's id (bitbot.id). */
+  /** A plugin's id (barista.id). */
   namespace: string;
   guild_id: string;
   /** The user the entry is about, so "everything about this user" can be found and deleted. */
@@ -45,11 +45,11 @@ export type AuditLogTable = {
   /** Who did it ('' for the bot itself), and their name at the time. */
   actor_id: string;
   actor: string;
-  /** "core", "admin", "root", or a plugin's id (bitbot.id). */
+  /** "core", "admin", "root", or a plugin's id (barista.id). */
   source: string;
   /** e.g. "setting.set", "plugin.enable". */
   action: string;
-  /** What it was done to, e.g. "core.status", "gh-bitrotcafe-bitbotplugins/whoami", a user ID. */
+  /** What it was done to, e.g. "core.status", "gh-bitrotcafe-baristaplugins/whoami", a user ID. */
   target: string;
   /** JSON object with anything else worth keeping. */
   details: string;
@@ -109,7 +109,7 @@ export type PluginReposTable = {
   updated_by: string | null;
 };
 
-/** The allowlist (0002): plugin paths that load ("builtin/ping", "local/mine", "gh-bitrotcafe-bitbotplugins/whoami"). */
+/** The allowlist (0002): plugin paths that load ("builtin/ping", "local/mine", "gh-bitrotcafe-baristaplugins/whoami"). */
 export type PluginsEnabledTable = {
   path: string;
   enabled_at: string;
@@ -119,7 +119,7 @@ export type PluginsEnabledTable = {
   stopped_by: string | null;
 };
 
-/** Plugins root protected (0003), by id (bitbot.id): only root may start, stop or configure them. */
+/** Plugins root protected (0003), by id (barista.id): only root may start, stop or configure them. */
 export type PluginsProtectedTable = {
   id: string;
   protected_at: string;
@@ -143,7 +143,7 @@ export type PluginApprovalsTable = {
   approved_by: string | null;
 };
 
-/** Plugins a guild switched off (0006), by id (bitbot.id). A row means off. */
+/** Plugins a guild switched off (0006), by id (barista.id). A row means off. */
 export type GuildPluginsOffTable = {
   guild_id: string;
   plugin_id: string;

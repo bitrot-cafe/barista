@@ -7,7 +7,7 @@ import type { PluginMeta } from './plugin-meta.js';
 import { configFileName, fits, parseFor, type SettingDef, type SettingValue, storedValue } from './settings.js';
 
 /*
- * Plugin config files: config/<id>.yaml (BITBOT_CONFIG_DIR). They hold what can't be set from chat (secrets)
+ * Plugin config files: config/<id>.yaml (BARISTA_CONFIG_DIR). They hold what can't be set from chat (secrets)
  * and pins (a value there wins over chat and can't be changed from it). Generated from the plugin's
  * package.json, so no plugin code runs; the bot creates a file once and never edits it. Once the file differs
  * from the plugin's current template (filled in, or the plugin's settings changed), the bot keeps the current

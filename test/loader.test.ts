@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { Client } from '@fluxerjs/core';
 
-// See repos.test.ts: BITBOT_PLUGINS_DIR first, then dynamic imports.
-const root = await mkdtemp(join(tmpdir(), 'bitbot-loader-'));
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = `${process.env.BITBOT_PLUGINS_DIR}/config`; // never the checkout's config/
+// See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
+const root = await mkdtemp(join(tmpdir(), 'barista-loader-'));
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`; // never the checkout's config/
 const { loadLate, startPlugins, stopPlugins, timeouts } = await import('../src/loader.js');
 const { parseMeta } = await import('../src/plugin-meta.js');
 const { pluginFromStack } = await import('../src/guard.js');
@@ -31,10 +31,10 @@ after(async () => {
 
 const client = {} as Client;
 /** A local plugin providing `command`; its setup counts its runs in globalThis. */
-async function plugin(name: string, command: string, source?: string, bitbot: object = {}) {
+async function plugin(name: string, command: string, source?: string, barista: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
-  const pkg = JSON.stringify({ bitbot: { api: '0.4', fluxer: '3', id: name, ...bitbot } });
+  const pkg = JSON.stringify({ barista: { api: '0.4', fluxer: '3', id: name, ...barista } });
   await writeFile(join(dir, 'package.json'), pkg);
   await writeFile(
     join(dir, 'index.ts'),
@@ -155,7 +155,7 @@ test('timeouts: a slow load is refused (until restart), a slow setup is not wait
 test('a symlinked plugin folder is matched by its real path too', async () => {
   const real = join(root, 'elsewhere', 'linked');
   await mkdir(real, { recursive: true });
-  const pkg = JSON.stringify({ bitbot: { api: '0.4', fluxer: '3', id: 'linked' } });
+  const pkg = JSON.stringify({ barista: { api: '0.4', fluxer: '3', id: 'linked' } });
   await writeFile(join(real, 'package.json'), pkg);
   await writeFile(join(real, 'index.ts'), 'export default () => ({ commands: [] });\n');
   await symlink(real, join(root, 'local', 'linked'));
@@ -190,7 +190,7 @@ test('fluxer.js: a plugin outside its declared range is refused before its code 
   const future = await plugin('future', 'future', src('future'), { fluxer: '99' });
   const refused = await loadLate(future, client);
   assert.match(refused?.reason ?? '', /built for fluxer\.js `99`, this bot has fluxer\.js \d/);
-  assert.match(refused?.reason ?? '', /set BITBOT_DEBUG=true to load it anyway/);
+  assert.match(refused?.reason ?? '', /set BARISTA_DEBUG=true to load it anyway/);
   const undeclared = await plugin('nofluxer', 'nofluxer', src('nofluxer'), { fluxer: undefined });
   assert.match((await loadLate(undeclared, client))?.reason ?? '', /doesn't declare the fluxer\.js versions/);
   assert.equal((globalThis as any).ran, undefined, 'no code ran');

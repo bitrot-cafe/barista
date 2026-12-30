@@ -5,7 +5,7 @@ import { disabledPlugins, type LoadedPlugin, plugins } from './registry.js';
 import type { PluginFolder } from './repos.js';
 
 /*
- * Plugins that use other plugins. A plugin (the dependent) names others in "bitbot.requires", by the id they
+ * Plugins that use other plugins. A plugin (the dependent) names others in "barista.requires", by the id they
  * declare, with a version range; the provider offers functions (`exports`), called through `bot.plugin(id)`.
  *
  * - A dependent only runs while its providers do. It loads after them, and stops before them (loader.ts). Off

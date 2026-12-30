@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { Client } from '@fluxerjs/core';
 
-// See repos.test.ts: BITBOT_PLUGINS_DIR first, then dynamic imports.
-const root = await mkdtemp(join(tmpdir(), 'bitbot-softstop-'));
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = `${root}/config`; // never the checkout's config/
+// See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
+const root = await mkdtemp(join(tmpdir(), 'barista-softstop-'));
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = `${root}/config`; // never the checkout's config/
 const { loadLate, timeouts, unloadPlugin } = await import('../src/loader.js');
 const { parseMeta } = await import('../src/plugin-meta.js');
 const { guardListeners, isStoppedRefusal, PluginStoppedError, runAs } = await import('../src/guard.js');
@@ -39,7 +39,7 @@ const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 async function plugin(name: string, source: string, extra: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
-  const pkg = JSON.stringify({ version: '1.0.0', ...extra, bitbot: { api: '0.6', fluxer: '3', id: name } });
+  const pkg = JSON.stringify({ version: '1.0.0', ...extra, barista: { api: '0.6', fluxer: '3', id: name } });
   await writeFile(join(dir, 'package.json'), pkg);
   await writeFile(join(dir, 'index.ts'), source);
   const parsed = parseMeta(pkg);

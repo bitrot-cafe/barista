@@ -28,10 +28,10 @@ import { startStatus } from './status.js';
 const log = createLogger('core');
 
 if (!token) {
-  log.error('BITBOT_TOKEN is not set. Copy .env.example to .env and fill it in.');
+  log.error('BARISTA_TOKEN is not set. Copy .env.example to .env and fill it in.');
   process.exit(1);
 }
-// A core setting's env value of the wrong type (e.g. BITBOT_DEBUG=*) is a configuration mistake: say so and stop,
+// A core setting's env value of the wrong type (e.g. BARISTA_DEBUG=*) is a configuration mistake: say so and stop,
 // rather than silently running with the default.
 if (coreSettingProblems.length) {
   log.error(`Invalid environment: ${coreSettingProblems.join('; ')}`);
@@ -76,7 +76,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => 
 let ownerLookup: Promise<void> = Promise.resolve();
 client.on(Events.Ready, () => {
   ownerLookup = loadApplicationOwner(client).catch((error) => void log.error('Could not look up the application owner', error));
-  log.info(`Logged in as ${client.user?.username} (prefix "${coreSettings.prefix()}", bitbot ${build.version} @ ${build.commit})`);
+  log.info(`Logged in as ${client.user?.username} (prefix "${coreSettings.prefix()}", barista ${build.version} @ ${build.commit})`);
   checkLogChannel(client);
   postStartupLog(); // the first Ready only: what was logged while starting, as one message
   writeHelpPage(client.user?.username ?? 'Bot');

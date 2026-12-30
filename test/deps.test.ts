@@ -7,10 +7,10 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { Db } from '../src/db/index.js';
 
-// Nothing here touches BITBOT_PLUGINS_DIR, but point it at scratch anyway (see repos.test.ts).
-const root = await mkdtemp(join(tmpdir(), 'bitbot-deps-'));
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = `${process.env.BITBOT_PLUGINS_DIR}/config`; // never the checkout's config/
+// Nothing here touches BARISTA_PLUGINS_DIR, but point it at scratch anyway (see repos.test.ts).
+const root = await mkdtemp(join(tmpdir(), 'barista-deps-'));
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`; // never the checkout's config/
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const { approve, depsState, describeDeps, install, isApproved, parseLock } = await import('../src/deps.js');
 const { parseMeta } = await import('../src/plugin-meta.js');
@@ -70,14 +70,14 @@ test('lockfile: direct dependencies, production package count, and which install
 test('dependency state: none, no lockfile, waiting for approval, approved (install), installed', async () => {
   const dir = join(root, 'p');
   await mkdir(dir, { recursive: true });
-  const pkg = JSON.stringify({ dependencies: { sharp: '^0.35.5' }, bitbot: { id: 'p', api: '0.4', allowScripts: ['sharp'] } });
+  const pkg = JSON.stringify({ dependencies: { sharp: '^0.35.5' }, barista: { id: 'p', api: '0.4', allowScripts: ['sharp'] } });
   const folder = () => {
     const parsed = parseMeta(pkg);
     assert.ok(parsed && 'meta' in parsed);
     return { path: 'local/p', dir, source: 'local' as const, meta: parsed.meta, id: 'p', title: 'p' };
   };
 
-  const noDeps = parseMeta(JSON.stringify({ bitbot: { id: 'q' } }));
+  const noDeps = parseMeta(JSON.stringify({ barista: { id: 'q' } }));
   assert.ok(noDeps && 'meta' in noDeps);
   assert.deepEqual(await depsState({ path: 'local/q', dir, source: 'local', meta: noDeps.meta }), { state: 'none' });
 
@@ -95,7 +95,7 @@ test('dependency state: none, no lockfile, waiting for approval, approved (insta
 
   // Installed: the marker matches the lockfile.
   await mkdir(join(dir, 'node_modules'), { recursive: true });
-  await writeFile(join(dir, 'node_modules', '.bitbot-installed'), `${lockHash}\n`);
+  await writeFile(join(dir, 'node_modules', '.barista-installed'), `${lockHash}\n`);
   assert.equal((await depsState(folder())).state, 'ready');
 
   // A changed lockfile is asked about again, even though the old one was approved and installed.
@@ -158,7 +158,7 @@ test('install (offline): scripts are off, except for packages in allowScripts', 
       () => false,
     );
   // A dependency whose install script leaves a file behind, packed as a tarball.
-  const work = await mkdtemp(join(tmpdir(), 'bitbot-install-'));
+  const work = await mkdtemp(join(tmpdir(), 'barista-install-'));
   const dep = join(work, 'dep');
   await mkdir(dep);
   await writeFile(
@@ -176,7 +176,7 @@ test('install (offline): scripts are off, except for packages in allowScripts', 
     const pkg = {
       name: 'p',
       dependencies: { 'dep-with-script': `file:${join(dep, 'dep-with-script-1.0.0.tgz')}` },
-      bitbot: { id: 'p', ...(allow ? { allowScripts: ['dep-with-script'] } : {}) },
+      barista: { id: 'p', ...(allow ? { allowScripts: ['dep-with-script'] } : {}) },
     };
     await writeFile(join(dir, 'package.json'), JSON.stringify(pkg));
     await sh('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir });

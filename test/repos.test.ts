@@ -7,12 +7,12 @@ import { after, before, test } from 'node:test';
 import { promisify } from 'node:util';
 import type { Db } from '../src/db/index.js';
 
-// config.ts reads BITBOT_PLUGINS_DIR at import, so point it at a scratch folder first, and import everything
+// config.ts reads BARISTA_PLUGINS_DIR at import, so point it at a scratch folder first, and import everything
 // that reaches config.ts dynamically, after this. (A static import would run first and use the real
 // plugins/ folder.)
-const root = await mkdtemp(join(tmpdir(), 'bitbot-plugins-'));
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = `${process.env.BITBOT_PLUGINS_DIR}/config`; // never the checkout's config/
+const root = await mkdtemp(join(tmpdir(), 'barista-plugins-'));
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`; // never the checkout's config/
 const { pluginsDir } = await import('../src/config.js');
 assert.equal(pluginsDir, root, 'tests must not touch the real plugins folder');
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
@@ -54,8 +54,8 @@ const git = (dir: string, ...args: string[]) =>
     r.stdout.trim(),
   );
 const pkg = (id: string, extra: object = {}) =>
-  JSON.stringify({ name: id, version: '1.2.3', bitbot: { api: '0.4', fluxer: '3', id, ...extra } });
-/** A plugin folder: package.json (with a "bitbot" block unless `meta` is null) and an index.ts. */
+  JSON.stringify({ name: id, version: '1.2.3', barista: { api: '0.4', fluxer: '3', id, ...extra } });
+/** A plugin folder: package.json (with a "barista" block unless `meta` is null) and an index.ts. */
 async function plugin(dir: string, id: string, { meta = pkg(id), index = true }: { meta?: string | null; index?: boolean } = {}) {
   await mkdir(dir, { recursive: true });
   if (meta !== null) await writeFile(join(dir, 'package.json'), meta);
@@ -78,9 +78,9 @@ test('parseRepoUrl: the folder name is <host>-<owner>-<repo>', () => {
     const r = parseRepoUrl(url);
     return 'error' in r ? r.error : r.name;
   };
-  assert.deepEqual(parseRepoUrl('https://github.com/bitrot-cafe/bitbot-plugins'), {
-    name: 'gh-bitrotcafe-bitbotplugins',
-    url: 'https://github.com/bitrot-cafe/bitbot-plugins',
+  assert.deepEqual(parseRepoUrl('https://github.com/bitrot-cafe/barista-plugins'), {
+    name: 'gh-bitrotcafe-baristaplugins',
+    url: 'https://github.com/bitrot-cafe/barista-plugins',
   });
   // The table in the 0.6 handoff.
   assert.equal(name('https://codeberg.org/user/pl-ugi-ns'), 'cb-user-plugins');
@@ -157,16 +157,16 @@ test('validRef: branches and tags, but nothing option-like', () => {
   for (const bad of ['-x', '--upload-pack=evil', 'a..b', '', 'has space']) assert.ok(!validRef(bad), bad);
 });
 
-test('package.json metadata: the bitbot block, npm fields, and what makes it a plugin', () => {
+test('package.json metadata: the barista block, npm fields, and what makes it a plugin', () => {
   const full = parseMeta(
     JSON.stringify({
-      name: 'bitbot-plugin-x',
+      name: 'barista-plugin-x',
       version: '2.0.0',
       description: 'Does x',
       author: { name: 'someone' },
       repository: { type: 'git', url: 'https://example.com/x' },
       dependencies: { sharp: '^1' },
-      bitbot: {
+      barista: {
         api: '0.4',
         fluxer: '>=3.4 <5',
         id: 'x',
@@ -198,25 +198,27 @@ test('package.json metadata: the bitbot block, npm fields, and what makes it a p
     },
   });
   // Defaults: title is the id, version 0.0.0.
-  const min = parseMeta(JSON.stringify({ bitbot: { id: 'y' } }));
+  const min = parseMeta(JSON.stringify({ barista: { id: 'y' } }));
   assert.ok(min && 'meta' in min && min.meta.title === 'y' && min.meta.version === '0.0.0' && !min.meta.hasDependencies);
 
-  // Not plugins: no file, no "bitbot" object.
+  // Not plugins: no file, no "barista" object.
   assert.equal(parseMeta(null), null);
   assert.equal(parseMeta(JSON.stringify({ name: 'lib' })), null);
   assert.equal(parseMeta('{ not json'), null);
+  // Written for the bot's old name: listed, with what to change.
+  assert.match((parseMeta(JSON.stringify({ bitbot: { id: 'x' } })) as { problem: string }).problem, /now called "barista"/);
 
   // Plugins that can't load, with the reason.
   const problem = (block: unknown) => {
-    const r = parseMeta(typeof block === 'string' ? block : JSON.stringify({ bitbot: block }));
+    const r = parseMeta(typeof block === 'string' ? block : JSON.stringify({ barista: block }));
     return r && 'problem' in r ? r.problem : null;
   };
-  assert.match(problem('{ "bitbot": { "id": "x", }')!, /isn't valid JSON/);
-  assert.match(problem({})!, /bitbot.id/);
-  assert.match(problem({ id: 'Has Caps' })!, /bitbot.id/);
+  assert.match(problem('{ "barista": { "id": "x", }')!, /isn't valid JSON/);
+  assert.match(problem({})!, /barista.id/);
+  assert.match(problem({ id: 'Has Caps' })!, /barista.id/);
   assert.match(problem({ id: 'core' })!, /reserved/);
-  assert.match(problem({ id: 'x', roles: ['Bad Role'] })!, /bitbot.roles/);
-  assert.match(problem({ id: 'x', cooldown: 'often' })!, /bitbot.cooldown/);
+  assert.match(problem({ id: 'x', roles: ['Bad Role'] })!, /barista.roles/);
+  assert.match(problem({ id: 'x', cooldown: 'often' })!, /barista.cooldown/);
   assert.match(problem({ id: 'x', config: { k: { type: 'date', description: '' } } })!, /"type" must be one of/);
   assert.match(problem({ id: 'x', config: { k: { type: 'string' } } })!, /needs a "description"/);
   assert.match(problem({ id: 'x', config: { k: { type: 'string', description: '', secrett: true } } })!, /unknown field "secrett"/);
@@ -225,14 +227,14 @@ test('package.json metadata: the bitbot block, npm fields, and what makes it a p
     /plugins don't read environment variables/,
   );
   assert.match(problem({ id: 'x', allowScripts: ['--evil'] })!, /allowScripts/);
-  assert.match(problem({ id: 'x', api: '0.6.0' })!, /bitbot.api/);
-  assert.match(problem({ id: 'x', api: '0.6`\n✅' })!, /bitbot.api/);
-  assert.match(problem({ id: 'x', api: `0.${'6'.repeat(3000)}` })!, /bitbot.api/);
+  assert.match(problem({ id: 'x', api: '0.6.0' })!, /barista.api/);
+  assert.match(problem({ id: 'x', api: '0.6`\n✅' })!, /barista.api/);
+  assert.match(problem({ id: 'x', api: `0.${'6'.repeat(3000)}` })!, /barista.api/);
   assert.match(problem({ id: 'x', config: { k: { type: 'string', description: 'x'.repeat(301) } } })!, /one line of at most 300/);
   assert.match(problem({ id: 'x', config: { k: { type: 'string', description: 'ok\n✅ fake' } } })!, /one line of at most 300/);
-  assert.match(problem({ id: 'x', fluxer: 'three' })!, /bitbot.fluxer/);
-  assert.match(problem({ id: 'x', fluxer: '3`\n✅ API 0.6' })!, /bitbot.fluxer/);
-  assert.match(problem({ id: 'x', fluxer: `3 || ${'3.0.0 || '.repeat(10)}3` })!, /bitbot.fluxer/);
+  assert.match(problem({ id: 'x', fluxer: 'three' })!, /barista.fluxer/);
+  assert.match(problem({ id: 'x', fluxer: '3`\n✅ API 0.6' })!, /barista.fluxer/);
+  assert.match(problem({ id: 'x', fluxer: `3 || ${'3.0.0 || '.repeat(10)}3` })!, /barista.fluxer/);
   assert.equal(problem({ id: 'x', api: '0.6', fluxer: '>=3.4 <5' }), null);
   assert.match(problem({ id: 'x', title: 'x'.repeat(65) })!, /longer than 64/);
   assert.match(problem({ id: 'x', title: 'Ex`\n✅ API 0.4' })!, /line breaks, control characters or backticks/);
@@ -349,8 +351,8 @@ test("removing a repo forgets it and its plugins' allowlist entries and approval
   await db.deleteFrom('plugin_approvals').execute();
 });
 
-test('repair never reaches a checkout that BITBOT_PLUGINS_DIR sits in (the dev checkout)', async () => {
-  // The scratch root becomes a git checkout with uncommitted work, like ~/Projects/bitbot around plugins/.
+test('repair never reaches a checkout that BARISTA_PLUGINS_DIR sits in (the dev checkout)', async () => {
+  // The scratch root becomes a git checkout with uncommitted work, like ~/Projects/barista around plugins/.
   await writeFile(join(root, '.gitignore'), 'repos/\n');
   await writeFile(join(root, 'work.ts'), 'committed\n');
   await git(root, 'init', '--quiet');
@@ -371,7 +373,7 @@ test('repair never reaches a checkout that BITBOT_PLUGINS_DIR sits in (the dev c
 
 test("repair keeps installed dependencies even when the repo doesn't ignore node_modules", async () => {
   const dir = join(root, 'repos', 'noignore');
-  await plugin(join(dir, 'p'), 'p', { meta: JSON.stringify({ dependencies: { x: '1' }, bitbot: { api: '0.4', id: 'p' } }) });
+  await plugin(join(dir, 'p'), 'p', { meta: JSON.stringify({ dependencies: { x: '1' }, barista: { api: '0.4', id: 'p' } }) });
   await git(dir, 'init', '--quiet');
   await git(dir, 'add', '.');
   await git(dir, 'commit', '--quiet', '-m', 'first');

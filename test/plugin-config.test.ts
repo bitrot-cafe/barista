@@ -7,10 +7,10 @@ import type { Client } from '@fluxerjs/core';
 import type { Db } from '../src/db/index.js';
 
 // See repos.test.ts: folders first, then dynamic imports.
-const root = await mkdtemp(join(tmpdir(), 'bitbot-plugin-config-'));
+const root = await mkdtemp(join(tmpdir(), 'barista-plugin-config-'));
 const configDir = join(root, 'config');
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = configDir;
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = configDir;
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const { ensureConfigFile, readConfigFile, template } = await import('../src/plugin-config.js');
 const { parseMeta } = await import('../src/plugin-meta.js');
@@ -32,13 +32,13 @@ after(async () => {
 });
 
 const client = {} as Client;
-const metaOf = (bitbot: object, extra: object = {}) => {
-  const parsed = parseMeta(JSON.stringify({ version: '1.2.0', ...extra, bitbot: { api: '0.6', fluxer: '3', ...bitbot } }));
+const metaOf = (barista: object, extra: object = {}) => {
+  const parsed = parseMeta(JSON.stringify({ version: '1.2.0', ...extra, barista: { api: '0.6', fluxer: '3', ...barista } }));
   assert.ok(parsed && 'meta' in parsed, JSON.stringify(parsed));
   return parsed.meta;
 };
-const problemOf = (bitbot: object) => {
-  const parsed = parseMeta(JSON.stringify({ bitbot: { api: '0.6', fluxer: '3', id: 'x', ...bitbot } }));
+const problemOf = (barista: object) => {
+  const parsed = parseMeta(JSON.stringify({ barista: { api: '0.6', fluxer: '3', id: 'x', ...barista } }));
   assert.ok(parsed && 'problem' in parsed);
   return parsed.problem;
 };
@@ -57,10 +57,10 @@ const NOWPLAYING = {
 const QUOTES = { id: 'quotes', title: 'Quotes', config: { channel: { type: 'id', description: 'channel quotes are posted to.' } } };
 
 /** A local plugin folder (one command, named after it). */
-async function plugin(id: string, bitbot: object) {
+async function plugin(id: string, barista: object) {
   const dir = join(root, 'local', id);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', bitbot: { api: '0.6', fluxer: '3', id, ...bitbot } }));
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '0.6', fluxer: '3', id, ...barista } }));
   await writeFile(
     join(dir, 'index.ts'),
     `export default () => ({ commands: [{ name: '${id}', description: 'x', run: async () => {} }] });\n`,
@@ -267,7 +267,7 @@ test('an unwritable config folder: a warning for a plugin that can do without it
 });
 
 test('review: version must be one line of version characters; every template line is a comment, a key or blank', () => {
-  const bad = parseMeta(JSON.stringify({ version: '1.0\nb: "pinned"\n# ', bitbot: { api: '0.6', fluxer: '3', id: 'v' } }));
+  const bad = parseMeta(JSON.stringify({ version: '1.0\nb: "pinned"\n# ', barista: { api: '0.6', fluxer: '3', id: 'v' } }));
   assert.ok(bad && 'problem' in bad);
   assert.match(bad.problem, /"version" must be a version number/);
   for (const line of template(metaOf(NOWPLAYING), '!').split('\n')) assert.match(line, /^(#.*|[a-z0-9_]+: ""|)$/, JSON.stringify(line));
@@ -279,7 +279,7 @@ test('review: requireOneOf takes own, distinct, bot-wide settings only', () => {
     b: { type: 'string', description: 'x' },
     g: { type: 'id', description: 'x', perGuild: true },
   };
-  assert.match(problemOf({ config, requireOneOf: [['constructor', 'toString']] }), /aren't in "bitbot.config": constructor, toString/);
+  assert.match(problemOf({ config, requireOneOf: [['constructor', 'toString']] }), /aren't in "barista.config": constructor, toString/);
   assert.match(problemOf({ config, requireOneOf: [['a', '__proto__']] }), /__proto__/);
   assert.match(problemOf({ config, requireOneOf: [['a', 'a']] }), /names a setting twice/);
   assert.match(
@@ -378,6 +378,6 @@ test('review: a setting field named like an Object method is an unknown field, n
   for (const field of ['constructor', 'toString', 'hasOwnProperty'])
     assert.equal(
       problemOf({ config: { k: { type: 'string', description: 'x', [field]: 'y' } } }),
-      `"bitbot.config": setting "k": unknown field "${field}"`,
+      `"barista.config": setting "k": unknown field "${field}"`,
     );
 });

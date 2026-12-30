@@ -7,10 +7,10 @@ import { after, before, mock, test } from 'node:test';
 import { type Client, Events } from '@fluxerjs/core';
 import type { Db } from '../src/db/index.js';
 
-// See repos.test.ts: BITBOT_PLUGINS_DIR first, then dynamic imports.
-const root = await mkdtemp(join(tmpdir(), 'bitbot-operate-'));
-process.env.BITBOT_PLUGINS_DIR = root;
-process.env.BITBOT_CONFIG_DIR = `${process.env.BITBOT_PLUGINS_DIR}/config`; // never the checkout's config/
+// See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
+const root = await mkdtemp(join(tmpdir(), 'barista-operate-'));
+process.env.BARISTA_PLUGINS_DIR = root;
+process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`; // never the checkout's config/
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const { enablePlugin, disablePlugin, enabledPaths, findPlugin, protectedIds, setProtected, setStopped, stoppedPlugins } = await import(
   '../src/repos.js'
@@ -51,7 +51,7 @@ async function plugin(name: string, extra: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
   const config = { words: { type: 'string', description: 'x', default: '' } };
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ bitbot: { api: '0.6', fluxer: '3', id: name, config, ...extra } }));
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ barista: { api: '0.6', fluxer: '3', id: name, config, ...extra } }));
   await writeFile(
     join(dir, 'index.ts'),
     `export default () => ({ commands: [{ name: '${name}', description: 'x', run: async () => {} }] });\n`,
@@ -207,7 +207,7 @@ test('start still waits for dependencies root hasn’t approved', async () => {
   const dir = join(root, 'local', 'eps');
   await writeFile(
     join(dir, 'package.json'),
-    JSON.stringify({ dependencies: { tiny: '^1' }, bitbot: { api: '0.6', fluxer: '3', id: 'eps' } }),
+    JSON.stringify({ dependencies: { tiny: '^1' }, barista: { api: '0.6', fluxer: '3', id: 'eps' } }),
   );
   await writeFile(
     join(dir, 'package-lock.json'),

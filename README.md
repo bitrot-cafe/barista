@@ -1,4 +1,4 @@
-# bitbot
+# Barista
 
 A [Fluxer](https://fluxer.app) bot built on [`@fluxerjs/core`](https://fluxer.js.org).
 Everything runs in containers (Podman). Nothing needs to be installed on the host.
@@ -6,8 +6,8 @@ Everything runs in containers (Podman). Nothing needs to be installed on the hos
 ## Setup
 
 1. Create a bot in Fluxer (User Settings → Applications), copy its token, and invite it to a server.
-2. `cp .env.example .env` and set `BITBOT_TOKEN`.
-   For a self-hosted instance, also set `BITBOT_INSTANCE` (e.g. `https://chat.example.com`).
+2. `cp .env.example .env` and set `BARISTA_TOKEN`.
+   For a self-hosted instance, also set `BARISTA_INSTANCE` (e.g. `https://chat.example.com`).
 
 ## Run
 
@@ -18,8 +18,8 @@ podman compose up --build        # dev: hot-reloads on changes in src/
 Production image:
 
 ```sh
-podman build --target prod -t bitbot .
-podman run --rm --env-file .env bitbot
+podman build --target prod -t barista .
+podman run --rm --env-file .env barista
 ```
 
 Run pnpm or other tooling inside the container:
@@ -32,12 +32,12 @@ podman compose run --rm bot pnpm add <package>
 ## Commands
 
 The prefix is `!` by default (each server can choose its own), and mentioning the bot always works:
-`@Bitbot help`. Commands are grouped by who may use them.
+`@Barista help`. Commands are grouped by who may use them.
 
 | Command | Who | Description |
 | ------- | --- | ----------- |
 | `!help [plugin \| command]` | everyone | What you can use here, or details for a plugin or command |
-| `!about` (also `!version`, `!uptime`) | everyone | Which bitbot this is: version and commit, uptime, guilds, plugins |
+| `!about` (also `!version`, `!uptime`) | everyone | About this bot: version and commit, uptime, guilds, plugins |
 | `!community …` (also `!server`) | Manage community | Run the bot in your server: plugins on or off, who may use what and where, settings (see below) |
 | `!admin config …` | admin | Settings (see below) |
 | `!admin status <text\|reset>` | admin | Set the bot status |
@@ -55,7 +55,7 @@ Commands have a cooldown (default 5 seconds per user, setting `core.cooldown`); 
 
 ## Who administers the bot: `permissions.yaml`
 
-Bot-wide roles live in `permissions.yaml` (in the app folder, or `BITBOT_PERMISSIONS_FILE`). It's yours: the bot
+Bot-wide roles live in `permissions.yaml` (in the app folder, or `BARISTA_PERMISSIONS_FILE`). It's yours: the bot
 only reads it, at startup, and nothing in chat can change it. Copy `permissions.example.yaml`:
 
 ```yaml
@@ -112,9 +112,9 @@ Emotes only in one channel: `!community rules deny everywhere addemote`, then `a
 ## Settings, secrets and the database
 
 - **Bootstrap settings** are read from the environment at startup and can't be changed from chat: the
-  token, `BITBOT_INSTANCE`, `BITBOT_DATABASE_URL`, `BITBOT_PLUGINS_DIR`, `BITBOT_CONFIG_DIR`, `BITBOT_PERMISSIONS_FILE`, `BITBOT_SAFE_MODE`,
-  `BITBOT_AUTO_INSTALL_LOCAL_DEPS`. See `.env.example`.
-  `BITBOT_PREFIX` is the default prefix; the prefix itself is a setting (`core.prefix`; each server can set its own, below).
+  token, `BARISTA_INSTANCE`, `BARISTA_DATABASE_URL`, `BARISTA_PLUGINS_DIR`, `BARISTA_CONFIG_DIR`, `BARISTA_PERMISSIONS_FILE`, `BARISTA_SAFE_MODE`,
+  `BARISTA_AUTO_INSTALL_LOCAL_DEPS`. See `.env.example`.
+  `BARISTA_PREFIX` is the default prefix; the prefix itself is a setting (`core.prefix`; each server can set its own, below).
 - **Everything else is a setting in the database**, changed from chat by bot admins (root-only settings by root):
 
   | Command | What it does |
@@ -126,10 +126,10 @@ Emotes only in one channel: `!community rules deny everywhere addemote`, then `a
 
   Core settings: `prefix`, `cooldown`, `punctuation`, `timezone`, `status`, `log_channel`, `debug` (root),
   `help_page_path` (root), `help_url`. Plugins declare their own. A core setting can be pinned in the
-  environment as `BITBOT_<KEY>` (`BITBOT_LOG_CHANNEL`, `BITBOT_DEBUG`, ...; not `prefix` and `punctuation`):
+  environment as `BARISTA_<KEY>` (`BARISTA_LOG_CHANNEL`, `BARISTA_DEBUG`, ...; not `prefix` and `punctuation`):
   that **wins** over the database, and `!admin config` shows it as "env". Plugins never read the environment. `!admin status` and
   `!root debug` are stored too, so they survive restarts.
-- **Plugin config files:** `config/<id>.yaml` (`BITBOT_CONFIG_DIR`), created by the bot the first time it loads
+- **Plugin config files:** `config/<id>.yaml` (`BARISTA_CONFIG_DIR`), created by the bot the first time it loads
   a plugin with settings, never edited by it afterwards. A plugin's **secrets** go there. Any of its settings
   can be **pinned** there too (uncomment the line): that wins over chat and can't be changed from it.
   `!admin config` shows it as "config file". A plugin with a **required** setting that isn't set (in the file,
@@ -139,8 +139,8 @@ Emotes only in one channel: `!community rules deny everywhere addemote`, then `a
 - **Secrets** (tokens, passwords) never go in the database or chat. The core's come from the environment, or
   better, a file: any variable `X` can be given as `X_FILE=/path` (how Docker/compose secrets work). A
   plugin's go in its config file.
-- **Database:** SQLite by default (`data/bitbot.db`), which suits small communities; Postgres for large
-  ones (`BITBOT_DATABASE_URL=postgres://…`). The schema is portable, so migrations run on both at startup and
+- **Database:** SQLite by default (`data/barista.db`), which suits small communities; Postgres for large
+  ones (`BARISTA_DATABASE_URL=postgres://…`). The schema is portable, so migrations run on both at startup and
   `db:copy` moves data between them (`pnpm db:copy --from <url> --to <url>` in a checkout; in the image,
   `node --import tsx src/db/copy.ts …`, see deploy/README.md). CI runs the tests on both.
 
@@ -159,8 +159,8 @@ database) load. They come from three places:
 | Source | Where | Path (allowlist entry) |
 |---|---|---|
 | Built in | `builtin/` in the image, versioned with the core | `builtin/ping`, `builtin/invite` |
-| Yours | `BITBOT_PLUGINS_DIR/local/<plugin>`; the bot only ever installs dependencies there (`node_modules`) | `local/<plugin>` |
-| Plugin repos | `BITBOT_PLUGINS_DIR/repos/<repo>`: git clones the bot manages | `<repo>/<plugin>` (or `<repo>` for a one-plugin repo) |
+| Yours | `BARISTA_PLUGINS_DIR/local/<plugin>`; the bot only ever installs dependencies there (`node_modules`) | `local/<plugin>` |
+| Plugin repos | `BARISTA_PLUGINS_DIR/repos/<repo>`: git clones the bot manages | `<repo>/<plugin>` (or `<repo>` for a one-plugin repo) |
 
 As bot root:
 
@@ -178,7 +178,7 @@ As bot root:
 | `!root plugins id <plugin> [<id> \| --declared]` | Show or change the id it runs under; `--declared` goes back to its own. Lists what stays behind, asks twice, and restarts a running plugin under the new id (no bot restart) |
 | `!root plugins protect <plugin>` / `unprotect <plugin>` | Make starting, stopping and configuring it root-only (by its id: kept across disable, enable and re-adds) |
 
-`<plugin>` is a path (`gh-bitrotcafe-bitbotplugins/whoami`), the plugin's id (`whoami`) or its folder name.
+`<plugin>` is a path (`gh-bitrotcafe-baristaplugins/whoami`), the plugin's id (`whoami`) or its folder name.
 
 **Root decides what code may run; admins operate it.** Bot admins see every plugin with `!admin plugins`
 (🟢 running, ⚫ stopped, 🔴 failed and why, ⚪ available; 🛡️ protected; `core.plugins_list` = `brief` puts the
@@ -226,8 +226,8 @@ memory: changed code needs a restart, and one whose package.json or dependencies
 until then. `update` still restarts. A stopped plugin's settings stay editable with `!admin config`.
 
 **Repo folder names** come from the URL: `<host>-<owner>-<repo>`, lower case letters and digits only in each
-part (at most 12, 16 and 24 characters). `https://github.com/bitrot-cafe/bitbot-plugins` becomes
-`gh-bitrotcafe-bitbotplugins`, so its plugins are `gh-bitrotcafe-bitbotplugins/whoami` and so on. github.com,
+part (at most 12, 16 and 24 characters). `https://github.com/bitrot-cafe/barista-plugins` becomes
+`gh-bitrotcafe-baristaplugins`, so its plugins are `gh-bitrotcafe-baristaplugins/whoami` and so on. github.com,
 codeberg.org, gitlab.com, bitbucket.org and git.sr.ht are `gh`, `cb`, `gl`, `bb` and `srht`; another host is
 its registrable name (`git.example.com` → `example`; one that would come out as one of those five short names
 needs `--name`), an IP address its digits. GitLab subgroups are left out. A name that's
@@ -245,11 +245,11 @@ install scripts off (`npm ci --ignore-scripts`); only packages listed in the plu
 theirs run. Every package must come from an https tarball with an integrity hash (the npm registry) or a
 local tarball: git dependencies are refused, because npm runs their scripts regardless. An enabled plugin
 waiting for approval at startup is asked about in the log channel (else by DM to the owner); any bot root
-can answer, and ✅ loads it straight away. `BITBOT_AUTO_INSTALL_LOCAL_DEPS=true` skips the question for
+can answer, and ✅ loads it straight away. `BARISTA_AUTO_INSTALL_LOCAL_DEPS=true` skips the question for
 `local/` plugins. Approving narrows what runs at install; the dependency's code still runs inside the bot.
 
 **Guardrails:** two enabled plugins claiming the same command (or a core one), or sharing an id, are
-**all disabled**, and the clash is reported to the log channel. `BITBOT_DEBUG=true` turns this off (first one
+**all disabled**, and the clash is reported to the log channel. `BARISTA_DEBUG=true` turns this off (first one
 loaded wins).
 
 **Crashes:** a plugin's errors are logged under its name and don't stop the bot: a failing command,
@@ -262,7 +262,7 @@ within 10 minutes is **disabled** at the next start (logged, audited; re-enable 
 that can't be traced to a plugin start the bot in safe mode, for that boot only. A plugin crashing the bot
 less often than that (about once every 5 minutes or slower) is never disabled: the logs name it each time.
 
-**Safe mode:** `BITBOT_SAFE_MODE=true` starts the bot with no plugins at all, so one that breaks the bot can be
+**Safe mode:** `BARISTA_SAFE_MODE=true` starts the bot with no plugins at all, so one that breaks the bot can be
 disabled from chat. Remove it and restart afterwards. Not covered by any of the above, because plugins run
 in the bot's process: a plugin stuck in a synchronous loop, one that calls `process.exit`, or one that
 runs the bot out of memory. Safe mode is the way out of those.
@@ -274,7 +274,7 @@ in the audit log.
 
 ### Writing a plugin
 
-A plugin is a folder with a `package.json` that has a `"bitbot"` object, and an `index.ts`. Start from
+A plugin is a folder with a `package.json` that has a `"barista"` object, and an `index.ts`. Start from
 [`examples/plugins/whoami`](examples/plugins/whoami) (copy it to `plugins/local/whoami` and
 `!root plugins enable local/whoami`).
 
@@ -282,13 +282,13 @@ A plugin is a folder with a `package.json` that has a `"bitbot"` object, and an 
 
 ```json
 {
-  "name": "bitbot-plugin-cool",
+  "name": "barista-plugin-cool",
   "version": "1.0.0",
   "type": "module",
   "description": "Does cool things.",
   "author": "JohnPluginman",
   "repository": "https://example.com/cool-plugin",
-  "bitbot": {
+  "barista": {
     "api": "0.6",
     "fluxer": "3",
     "id": "cool",
@@ -325,7 +325,7 @@ A plugin is a folder with a `package.json` that has a `"bitbot"` object, and an 
 only **types** from the bot (`import type`, erased at runtime), so it works from any folder:
 
 ```ts
-import type { PluginFactory } from 'bitbot';
+import type { PluginFactory } from 'barista';
 
 const plugin: PluginFactory = (bot) => ({
   commands: [
@@ -528,8 +528,8 @@ export default plugin;
   - The version checked is the provider's `version`: raise its major when a function changes or goes away.
   - Plugins can't require each other in a circle.
 - **Command names must be unique** across everything the bot loads (see the guardrails above).
-- **Type-checking in a plugin repo:** map `bitbot` to this repo's `src/plugin.ts` and add `@fluxerjs/core`
-  as a dev dependency. See bitbot-plugins' `tsconfig.json`.
+- **Type-checking in a plugin repo:** map `barista` to this repo's `src/plugin.ts` and add `@fluxerjs/core`
+  as a dev dependency. See barista-plugins' `tsconfig.json`.
 
 ### Plugin API versions
 
@@ -563,7 +563,7 @@ code**:
 | Plugin declares | Result |
 |---|---|
 | A compatible API version (same major, minor ≤ the bot's) and a `fluxer` range including the bot's | loads |
-| An incompatible or missing API version, or a missing `fluxer` range, or one excluding the bot's fluxer.js | **not loaded**; shown with the reason in `!root plugins list`. `BITBOT_DEBUG=true` loads it anyway, with a warning. |
+| An incompatible or missing API version, or a missing `fluxer` range, or one excluding the bot's fluxer.js | **not loaded**; shown with the reason in `!root plugins list`. `BARISTA_DEBUG=true` loads it anyway, with a warning. |
 | A malformed `api` or `fluxer` (not `major.minor`; not a semver range, or over 64 characters) | **can't be enabled** (a problem with its package.json, like a missing id) |
 
 Both are required: a plugin that doesn't say what it was written for can't be checked. If the bot can't
@@ -577,21 +577,21 @@ next to the bot's versions.
 
 Run development on its own Fluxer application, so testing never touches the real bot:
 
-| | Production (Bitbot) | Development (Breakbot) |
+| | Production (Barista) | Development (Bartender) |
 |---|---|---|
 | Runs from | a pinned release image (`deploy/`) | the **`:edge`** image (every push to `master`), or this checkout (`podman compose up`) for hot reload |
 | Token | its own application | a separate application |
-| Prefix | `!` | `??` (`BITBOT_PREFIX=??`), so it can share guilds without answering the same commands |
+| Prefix | `!` | `??` (`BARISTA_PREFIX=??`), so it can share guilds without answering the same commands |
 | Guilds | the real ones | a dev guild, plus real ones for realistic tests |
-| Plugins | bot-managed repos (`gh-bitrotcafe-bitbotplugins`) | bot-managed repos, plus `plugins/local/` for work in progress |
+| Plugins | bot-managed repos (`gh-bitrotcafe-baristaplugins`) | bot-managed repos, plus `plugins/local/` for work in progress |
 | Log channel | the ops channel | a channel in the dev guild |
 
 Separate tokens mean both can run at the same time. Plugins are developed in their own checkout,
-next to this one (`../bitbot-plugins`); push, then `??root plugins update` on Breakbot to try a change.
+next to this one (`../barista-plugins`); push, then `??root plugins update` on Bartender to try a change.
 
 ## Production
 
-The `prod` image (`ghcr.io/bitrot-cafe/bitbot:<version>`, published by CI on version tags) is a plain OCI
+The `prod` image (`ghcr.io/bitrot-cafe/barista:<version>`, published by CI on version tags) is a plain OCI
 image that ships the core, tsx and git. Built-in plugins (`builtin/`) are baked in; everything else lives in the
 writable `/app/plugins/local` and `/app/plugins/repos` mounts. See [deploy/README.md](deploy/README.md) for the compose setup.
 

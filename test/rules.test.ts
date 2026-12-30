@@ -8,9 +8,9 @@ import { Client, Events } from '@fluxerjs/core';
 import type { BotCommand } from '../src/registry.js';
 import type { Rule } from '../src/rules.js';
 
-// See repos.test.ts: BITBOT_PLUGINS_DIR first, then dynamic imports.
-process.env.BITBOT_PLUGINS_DIR = await mkdtemp(join(tmpdir(), 'bitbot-rules-'));
-process.env.BITBOT_CONFIG_DIR = `${process.env.BITBOT_PLUGINS_DIR}/config`;
+// See repos.test.ts: BARISTA_PLUGINS_DIR first, then dynamic imports.
+process.env.BARISTA_PLUGINS_DIR = await mkdtemp(join(tmpdir(), 'barista-rules-'));
+process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`;
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const { handleMessage, resetRefusals } = await import('../src/dispatch.js');
 const { commands, plugins, disabledPlugins } = await import('../src/registry.js');

@@ -1,6 +1,6 @@
 # Build the production image and publish it to GitHub Container Registry.
-#   Tag v1.2.3  -> ghcr.io/bitrot-cafe/bitbot:1.2.3, :1.2, :1, :latest (pin one of these in deployments)
-#   Push master -> ghcr.io/bitrot-cafe/bitbot:edge, :sha-<short>      (testing only)
+#   Tag v1.2.3  -> ghcr.io/bitrot-cafe/barista:1.2.3, :1.2, :1, :latest (pin one of these in deployments)
+#   Push master -> ghcr.io/bitrot-cafe/barista:edge, :sha-<short>      (testing only)
 # Plugins aren't in the image; they're mounted at runtime.
 name: image
 
@@ -22,12 +22,12 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_USER: bitbot
-          POSTGRES_PASSWORD: bitbot
-          POSTGRES_DB: bitbot
+          POSTGRES_USER: barista
+          POSTGRES_PASSWORD: barista
+          POSTGRES_DB: barista
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U bitbot" --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd "pg_isready -U barista" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -43,7 +43,7 @@ jobs:
       - name: test (Postgres)
         run: pnpm test
         env:
-          TEST_DATABASE_URL: postgres://bitbot:bitbot@localhost:5432/bitbot
+          TEST_DATABASE_URL: postgres://barista:barista@localhost:5432/barista
 
   image:
     needs: check
@@ -79,8 +79,8 @@ jobs:
           file: Containerfile
           target: prod
           build-args: |
-            BITBOT_VERSION=${{ steps.meta.outputs.version }}
-            BITBOT_COMMIT=${{ github.sha }}
+            BARISTA_VERSION=${{ steps.meta.outputs.version }}
+            BARISTA_COMMIT=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

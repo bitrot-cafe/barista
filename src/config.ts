@@ -28,59 +28,59 @@ export function readEnv(name: string): string | undefined {
 
 /**
  * Every environment variable the bot reads by a fixed name: bootstrap and build. A core setting's derived
- * name (BITBOT_<KEY>, settings.ts) must not be one of these, nor one of these minus `_FILE`: readEnv would
- * read BITBOT_PERMISSIONS_FILE as "the file holding BITBOT_PERMISSIONS".
+ * name (BARISTA_<KEY>, settings.ts) must not be one of these, nor one of these minus `_FILE`: readEnv would
+ * read BARISTA_PERMISSIONS_FILE as "the file holding BARISTA_PERMISSIONS".
  */
 export const FIXED_ENV = [
-  'BITBOT_TOKEN',
-  'BITBOT_INSTANCE',
-  'BITBOT_DATABASE_URL',
-  'BITBOT_PLUGINS_DIR',
-  'BITBOT_PERMISSIONS_FILE',
-  'BITBOT_PREFIX',
-  'BITBOT_SAFE_MODE',
-  'BITBOT_AUTO_INSTALL_LOCAL_DEPS',
-  'BITBOT_CONFIG_DIR',
-  'BITBOT_COMMIT',
-  'BITBOT_VERSION',
-  'BITBOT_WATCH',
+  'BARISTA_TOKEN',
+  'BARISTA_INSTANCE',
+  'BARISTA_DATABASE_URL',
+  'BARISTA_PLUGINS_DIR',
+  'BARISTA_PERMISSIONS_FILE',
+  'BARISTA_PREFIX',
+  'BARISTA_SAFE_MODE',
+  'BARISTA_AUTO_INSTALL_LOCAL_DEPS',
+  'BARISTA_CONFIG_DIR',
+  'BARISTA_COMMIT',
+  'BARISTA_VERSION',
+  'BARISTA_WATCH',
 ];
 
 /** The app folder (where package.json lives), for resolving relative paths. */
 export const appRoot = fileURLToPath(new URL('../', import.meta.url));
 
-/** Bot token. Required. Secret: prefer BITBOT_TOKEN_FILE. */
-export const token = readEnv('BITBOT_TOKEN') ?? '';
+/** Bot token. Required. Secret: prefer BARISTA_TOKEN_FILE. */
+export const token = readEnv('BARISTA_TOKEN') ?? '';
 
 /** Self-hosted instance (bare hostname or URL); empty means fluxer.app. */
-export const instance = readEnv('BITBOT_INSTANCE') ?? '';
+export const instance = readEnv('BARISTA_INSTANCE') ?? '';
 
 /**
  * Folder of plugins, loaded at runtime. Default: plugins/ in the app folder. Always absolute: git runs in
  * other folders, so a relative path would point somewhere else for it.
  */
-export const pluginsDir = resolve(readEnv('BITBOT_PLUGINS_DIR') ?? join(appRoot, 'plugins'));
+export const pluginsDir = resolve(readEnv('BARISTA_PLUGINS_DIR') ?? join(appRoot, 'plugins'));
 
 /**
  * Plugin config files (config/<id>.yaml): settings that can't be set or seen from chat, and pins. Default:
  * config/ in the app folder. The bot creates files there and never edits them.
  */
-export const configDir = resolve(readEnv('BITBOT_CONFIG_DIR') ?? join(appRoot, 'config'));
+export const configDir = resolve(readEnv('BARISTA_CONFIG_DIR') ?? join(appRoot, 'config'));
 
 /**
  * Database: `sqlite:<path>` (relative to the app folder; `sqlite::memory:` for tests) or a
- * `postgres://user:pass@host:5432/db` URL. Holds a password for Postgres, so prefer BITBOT_DATABASE_URL_FILE.
+ * `postgres://user:pass@host:5432/db` URL. Holds a password for Postgres, so prefer BARISTA_DATABASE_URL_FILE.
  */
-export const databaseUrl = readEnv('BITBOT_DATABASE_URL') ?? 'sqlite:data/bitbot.db';
+export const databaseUrl = readEnv('BARISTA_DATABASE_URL') ?? 'sqlite:data/barista.db';
 
 /**
  * Safe mode: start with no plugins at all (builtins included), so one that breaks the bot can be disabled
  * from chat (`!root plugins disable <plugin>`). Plugin repos are still kept in shape; nothing of a plugin's
- * runs. On with BITBOT_SAFE_MODE=true, or for one boot after repeated crashes nobody could be blamed for
+ * runs. On with BARISTA_SAFE_MODE=true, or for one boot after repeated crashes nobody could be blamed for
  * (crashes.ts). `safeModeReason` says which.
  */
-export let safeMode = isOn(readEnv('BITBOT_SAFE_MODE'));
-export let safeModeReason = safeMode ? 'BITBOT_SAFE_MODE=true' : '';
+export let safeMode = isOn(readEnv('BARISTA_SAFE_MODE'));
+export let safeModeReason = safeMode ? 'BARISTA_SAFE_MODE=true' : '';
 
 /** Turn safe mode on for this run (before plugins load). */
 export function enterSafeMode(reason: string) {

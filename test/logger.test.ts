@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Client, EmbedBuilder } from '@fluxerjs/core';
 
-process.env.BITBOT_LOG_CHANNEL = '123';
+process.env.BARISTA_LOG_CHANNEL = '123';
 const { attachLogChannel, createLogger, postStartupLog } = await import('../src/logger.js');
 
 test('lines logged before the first Ready reach the log channel as one message, worst level first; later ones post alone', async (t) => {

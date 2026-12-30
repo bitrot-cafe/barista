@@ -18,7 +18,7 @@ import { isOn, isObject as isPlainObject } from './checks.js';
  *   plugin_approvals; a change to either is asked about again.
  * - Git dependencies are refused: npm runs their `prepare` script even with --ignore-scripts.
  * - Installs run with install scripts off (`npm ci --ignore-scripts`). Packages the plugin lists in
- *   "bitbot": { "allowScripts": [...] } then get their scripts run (`npm rebuild <pkg>`); nothing else does.
+ *   "barista": { "allowScripts": [...] } then get their scripts run (`npm rebuild <pkg>`); nothing else does.
  * - A marker in node_modules records the lockfile hash last installed, so a start with nothing changed
  *   installs nothing, and a rebuilt clone (no node_modules) reinstalls without asking again.
  *
@@ -27,7 +27,7 @@ import { isOn, isObject as isPlainObject } from './checks.js';
  */
 
 const log = createLogger('deps');
-const MARKER = '.bitbot-installed';
+const MARKER = '.barista-installed';
 
 /** What a plugin's lockfile says it installs. */
 export type DepsInfo = {
@@ -178,8 +178,8 @@ export async function install(p: PluginFolder, info: DepsInfo) {
   );
 }
 
-/** Local plugins' dependencies are approved automatically (BITBOT_AUTO_INSTALL_LOCAL_DEPS=true): you wrote them. */
-export const autoApproveLocal = () => isOn(readEnv('BITBOT_AUTO_INSTALL_LOCAL_DEPS'));
+/** Local plugins' dependencies are approved automatically (BARISTA_AUTO_INSTALL_LOCAL_DEPS=true): you wrote them. */
+export const autoApproveLocal = () => isOn(readEnv('BARISTA_AUTO_INSTALL_LOCAL_DEPS'));
 
 /** What root is asked to approve, for a prompt. */
 export function describeDeps(path: string, info: DepsInfo) {

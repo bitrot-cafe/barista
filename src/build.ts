@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { appRoot } from './config.js';
 
 /*
- * Which build is running. Images get BITBOT_VERSION / BITBOT_COMMIT baked in by CI (see the
+ * Which build is running. Images get BARISTA_VERSION / BARISTA_COMMIT baked in by CI (see the
  * Containerfile). A dev checkout reads .git directly, which needs no git binary.
  */
 
@@ -55,13 +55,13 @@ const fluxerVersion: string = (() => {
   }
 })();
 
-const commit = process.env.BITBOT_COMMIT || gitCommit() || 'unknown';
+const commit = process.env.BARISTA_COMMIT || gitCommit() || 'unknown';
 
 /**
- * A release image passes its version (BITBOT_VERSION, from the tag). Anything else (a branch build, a local
+ * A release image passes its version (BARISTA_VERSION, from the tag). Anything else (a branch build, a local
  * build's "unknown", a checkout) is package.json's version plus the commit: "0.6.2+3c3ef20", or "+dev".
  */
-const releaseVersion = valid(process.env.BITBOT_VERSION ?? '');
+const releaseVersion = valid(process.env.BARISTA_VERSION ?? '');
 const shortCommit = commit === 'unknown' ? commit : commit.slice(0, 7);
 
 export const build = {

@@ -6,8 +6,8 @@ import { after, before, beforeEach, type TestContext, test } from 'node:test';
 import type { Client } from '@fluxerjs/core';
 import type { Job, JobHandler } from '../src/plugin.js';
 
-process.env.BITBOT_PLUGINS_DIR = await mkdtemp(join(tmpdir(), 'bitbot-jobs-'));
-process.env.BITBOT_CONFIG_DIR = `${process.env.BITBOT_PLUGINS_DIR}/config`;
+process.env.BARISTA_PLUGINS_DIR = await mkdtemp(join(tmpdir(), 'barista-jobs-'));
+process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`;
 const { migrate, openDb, setDb, db: database } = await import('../src/db/index.js');
 const jobs = await import('../src/jobs.js');
 const { newLoad, beginStop, closeLoad, PluginStoppedError } = await import('../src/guard.js');

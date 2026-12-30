@@ -45,7 +45,7 @@ const help: Command = {
     const name = (first.startsWith(prefix) ? first.slice(prefix.length) : first).toLowerCase();
     const found = name ? resolveCommand(name, words.slice(1)) : null;
     const resolved = found && !commandOff(found.command, ctx.guildId) ? found : null;
-    // A plugin by path (gh-bitrotcafe-bitbotplugins/addemote), id (addemote) or title. Ids are unique: duplicates
+    // A plugin by path (gh-bitrotcafe-baristaplugins/addemote), id (addemote) or title. Ids are unique: duplicates
     // are disabled at load.
     const section = name ? all.find((s) => s.id === name || s.key === name || s.title.toLowerCase() === name) : undefined;
 
@@ -115,14 +115,14 @@ const help: Command = {
 const about: Command = {
   name: 'about',
   aliases: ['version', 'uptime'],
-  description: 'Which bitbot this is: version, uptime, guilds and plugins.',
+  description: 'About this bot: version, uptime, guilds and plugins.',
   botPermissions: ['EmbedLinks'],
   run: async (ctx) => {
     const up = process.uptime();
     const since = Math.floor(Date.now() / 1000 - up);
     const embed = new EmbedBuilder()
-      .setTitle(`${ctx.client.user?.username ?? 'bitbot'}`)
-      .setDescription('Running [bitbot](https://github.com/bitrot-cafe/bitbot), a plugin-based Fluxer bot (GPL-3.0).')
+      .setTitle(`${ctx.client.user?.username ?? 'Barista'}`)
+      .setDescription('Running [Barista](https://github.com/bitrot-cafe/barista), a plugin-based Fluxer bot (GPL-3.0).')
       .addFields(
         { name: 'Version', value: `\`${build.version}\`${build.commit === 'unknown' ? '' : ` @ \`${build.commit}\``}`, inline: true },
         // <t:…:R> renders as "3 hours ago" in the reader's own time.

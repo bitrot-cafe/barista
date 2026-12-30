@@ -13,7 +13,7 @@ import { migrate, openDb } from '../../src/db/index.js';
  * SQLite → Postgres → SQLite; otherwise SQLite → SQLite.
  */
 const pgUrl = process.env.TEST_DATABASE_URL?.startsWith('postgres') ? process.env.TEST_DATABASE_URL : undefined;
-const dir = await mkdtemp(join(tmpdir(), 'bitbot-copy-'));
+const dir = await mkdtemp(join(tmpdir(), 'barista-copy-'));
 const sqliteA = `sqlite:${join(dir, 'a.db')}`;
 const sqliteB = `sqlite:${join(dir, 'b.db')}`;
 const middle = pgUrl ?? `sqlite:${join(dir, 'middle.db')}`;

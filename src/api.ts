@@ -17,7 +17,7 @@ import { createStore, type Store } from './store.js';
 import { API_VERSION } from './version.js';
 
 /**
- * The object a plugin's factory receives. `path` is its allowlist path (logs); `id` its bitbot.id
+ * The object a plugin's factory receives. `path` is its allowlist path (logs); `id` its barista.id
  * (settings scope, store namespace, audit source). Adding to it is adding to the plugin API: keep it small.
  * The core doesn't wrap fluxer.js for its own sake (plugins have it as `fluxer`); a helper here earns its
  * place by fixing a library quirk, enforcing a bot policy (canActOn, permissionsIn), or doing what the
@@ -47,7 +47,7 @@ export function botApiFor(path: string, id: string, load: PluginLoad): BotAPI {
     log: createLogger(path, 'plugin'),
     plugin: open(<T extends object>(wanted: string) => {
       const provider = load.uses.get(wanted);
-      if (!provider) throw new Error(`"${wanted}" isn't in this plugin's package.json ("bitbot": { "requires": { … } })`);
+      if (!provider) throw new Error(`"${wanted}" isn't in this plugin's package.json ("barista": { "requires": { … } })`);
       return exportsFor(provider, load, wanted) as PluginExports<T>;
     }) as BotAPI['plugin'],
     jobs: { schedule: open(jobs.schedule), cancel: open(jobs.cancel), get: open(jobs.get), list: open(jobs.list) },

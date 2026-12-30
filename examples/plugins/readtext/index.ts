@@ -1,6 +1,6 @@
 // !readtext: upload a .txt file with the command, and the bot posts what's in it. An example of
 // ctx.attachments: check what was attached, cap what you download, and fit the reply in one message.
-import type { CommandContext, PluginFactory } from 'bitbot';
+import type { CommandContext, PluginFactory } from 'barista';
 
 const MAX_BYTES = 64 * 1024; // don't download anything bigger
 const MESSAGE_MAX = 2000; // Fluxer's message length limit

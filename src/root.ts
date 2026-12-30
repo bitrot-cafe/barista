@@ -155,7 +155,7 @@ const pluginsList: Command = {
 
     const render = (page: number, reactions: boolean) => {
       let text = safeMode
-        ? `**Safe mode** (${safeModeReason}): nothing loads until ${safeModeReason === 'BITBOT_SAFE_MODE=true' ? 'the bot restarts without it' : 'the next restart'}.\n\n`
+        ? `**Safe mode** (${safeModeReason}): nothing loads until ${safeModeReason === 'BARISTA_SAFE_MODE=true' ? 'the bot restarts without it' : 'the next restart'}.\n\n`
         : '';
       // A section's heading on every page it appears on.
       for (const s of SECTIONS) {
@@ -838,9 +838,9 @@ const debug: Command = {
     let note = '';
     if (mode === 'on' || mode === 'off') {
       if (resolve('core', 'debug').source === 'env') {
-        // BITBOT_DEBUG is set in the environment, which wins over the database: override for this run only.
+        // BARISTA_DEBUG is set in the environment, which wins over the database: override for this run only.
         setDebug(mode === 'on');
-        note = ` (BITBOT_DEBUG is set in the environment, so this lasts until the next restart)`;
+        note = ` (BARISTA_DEBUG is set in the environment, so this lasts until the next restart)`;
       } else {
         await setSetting('core', 'debug', mode, who(ctx)); // a database error goes to the error handler
         setDebug(null);

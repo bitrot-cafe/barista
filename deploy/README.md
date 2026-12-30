@@ -1,19 +1,19 @@
-# Deploying bitbot
+# Deploying Barista
 
-Production runs the published image `ghcr.io/bitrot-cafe/bitbot:<version>`. The bot clones and manages
-its plugin repos itself, in a mounted folder. The files here are templates for `/opt/bitbot` on the host.
+Production runs the published image `ghcr.io/bitrot-cafe/barista:<version>`. The bot clones and manages
+its plugin repos itself, in a mounted folder. The files here are templates for `/opt/barista` on the host.
 
 ## First install (Postgres)
 
 ```sh
-sudo mkdir -p /opt/bitbot/{plugins/local,plugins/repos,public,config,pgdata,secrets} && cd /opt/bitbot
+sudo mkdir -p /opt/barista/{plugins/local,plugins/repos,public,config,pgdata,secrets} && cd /opt/barista
 sudo cp <this repo>/deploy/compose.yaml .
 sudo cp <this repo>/deploy/env.example .env && sudo chown root:docker .env && sudo chmod 660 .env
 
 # Secrets: one file each, never in .env or the database.
 pw=$(openssl rand -hex 24)
 printf '%s' "$pw"                                        | sudo tee secrets/postgres_password >/dev/null
-printf 'postgres://bitbot:%s@db:5432/bitbot' "$pw"       | sudo tee secrets/database_url     >/dev/null
+printf 'postgres://barista:%s@db:5432/barista' "$pw"       | sudo tee secrets/database_url     >/dev/null
 printf '%s' '<the bot token>'                            | sudo tee secrets/bot_token >/dev/null
 sudo chown root:docker secrets/* && sudo chmod 640 secrets/*  # readable by the containers, not by everyone
 
@@ -29,7 +29,7 @@ The bot reads it at startup, so restart after editing it. Then, as bot root in c
 
 ```
 !root plugins list                                                # ping is enabled on a new bot
-!root plugins add https://github.com/bitrot-cafe/bitbot-plugins   # makes its plugins available (as gh-bitrotcafe-bitbotplugins/...)
+!root plugins add https://github.com/bitrot-cafe/barista-plugins   # makes its plugins available (as gh-bitrotcafe-baristaplugins/...)
 !root plugins enable whoami                                       # opt in, one plugin at a time
 !admin config                                   # every settings scope; ⚠️ marks missing required ones
 !admin config set core log_channel <channel id>
@@ -43,8 +43,8 @@ folder. Put your own plugins in `plugins/local/<plugin>` and enable them as `loc
 
 **A plugin breaks the bot?** A plugin that crashes it 3 times within 10 minutes is disabled automatically,
 and repeated crashes that can't be traced to a plugin start it in safe mode once (see the log channel). If
-neither catches it: add `BITBOT_SAFE_MODE=true` to `.env`, `docker compose up -d` (the bot starts with no
-plugins), `!root plugins disable <plugin>`, then remove `BITBOT_SAFE_MODE` and `up -d` again.
+neither catches it: add `BARISTA_SAFE_MODE=true` to `.env`, `docker compose up -d` (the bot starts with no
+plugins), `!root plugins disable <plugin>`, then remove `BARISTA_SAFE_MODE` and `up -d` again.
 
 ### Plugin config files (secrets and pins)
 
@@ -77,7 +77,7 @@ For a small community, skip Postgres. In `compose.yaml`:
 - delete the `db` service, `depends_on`, and the `database_url` / `postgres_password` secrets;
 - mount `./data:/app/data` (`sudo mkdir data && sudo chown 1000:1000 data`).
 
-The bot then keeps everything in `data/bitbot.db` (the default `BITBOT_DATABASE_URL`). Back it up by copying
+The bot then keeps everything in `data/barista.db` (the default `BARISTA_DATABASE_URL`). Back it up by copying
 that file while the bot is stopped.
 
 ## External Postgres
@@ -86,11 +86,11 @@ Already running Postgres elsewhere? Delete the `db` service, `depends_on` and th
 secret, and point `secrets/database_url` at it. On the database server:
 
 ```sql
-CREATE ROLE bitbot LOGIN PASSWORD '<password>';
-CREATE DATABASE bitbot OWNER bitbot;
+CREATE ROLE barista LOGIN PASSWORD '<password>';
+CREATE DATABASE barista OWNER barista;
 ```
 
-and allow the bot's host in `pg_hba.conf` (e.g. `hostssl bitbot bitbot <bot host ip>/32 scram-sha-256`),
+and allow the bot's host in `pg_hba.conf` (e.g. `hostssl barista barista <bot host ip>/32 scram-sha-256`),
 then reload Postgres.
 
 **TLS:** node-postgres treats `sslmode=require` as `verify-full`, so it checks the certificate against the
@@ -98,7 +98,7 @@ host name. Use `?sslmode=verify-full` if the certificate is publicly trusted (e.
 name in the URL, or `?sslmode=no-verify` to encrypt without checking it:
 
 ```
-postgres://bitbot:<password>@psql.example.internal:5432/bitbot?sslmode=no-verify
+postgres://barista:<password>@psql.example.internal:5432/barista?sslmode=no-verify
 ```
 
 If the host name only resolves on the host (`/etc/hosts`), add it to the bot's `extra_hosts:` in `compose.yaml`.
@@ -117,7 +117,7 @@ The schema is the same on both, and `db:copy` moves the data. Stop the bot first
 ```sh
 docker compose stop bot
 docker compose run --rm --no-deps -v ./data:/app/data bot \
-  node --import tsx src/db/copy.ts --from sqlite:data/bitbot.db --to "$(sudo cat secrets/database_url)"
+  node --import tsx src/db/copy.ts --from sqlite:data/barista.db --to "$(sudo cat secrets/database_url)"
 # then switch compose.yaml to the Postgres setup above and `docker compose up -d`
 ```
 
@@ -126,8 +126,8 @@ copies in one transaction, and checks row counts.
 
 ## Updating
 
-- **Core:** tag a release in this repo (`git tag -a v0.9.1 -m … && git push origin v0.9.1`). CI publishes
-  `ghcr.io/bitrot-cafe/bitbot:0.9.1`. Bump the tag in `compose.yaml`, then `docker compose pull && docker compose up -d`.
+- **Core:** tag a release in this repo (`git tag -a v0.10.0 -m … && git push origin v0.10.0`). CI publishes
+  `ghcr.io/bitrot-cafe/barista:0.10.0`. Bump the tag in `compose.yaml`, then `docker compose pull && docker compose up -d`.
   Database migrations run automatically at startup (on SQLite and Postgres alike).
   With Podman's `podman-compose` and a floating tag (`:0`), recreate explicitly: `pull && down && up -d`.
 - **Settings:** `!admin config` (persisted in the database; no restart, except where marked).
@@ -159,6 +159,6 @@ Without these, the containers get "Permission denied" reading their mounts and s
 
 ## Image access
 
-GitHub Container Registry packages start **private**. Either make `bitbot` public (GitHub → bitrot-cafe →
-Packages → bitbot → Package settings → Change visibility), or `docker login ghcr.io` on the host with a
+GitHub Container Registry packages start **private**. Either make `barista` public (GitHub → bitrot-cafe →
+Packages → barista → Package settings → Change visibility), or `docker login ghcr.io` on the host with a
 token that has `read:packages`.

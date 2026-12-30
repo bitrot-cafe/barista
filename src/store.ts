@@ -4,7 +4,7 @@ import { NONE } from './db/schema.js';
 import { isId } from './checks.js';
 
 /*
- * Key/value storage for plugins, namespaced per plugin (its bitbot.id). Values are JSON-serializable.
+ * Key/value storage for plugins, namespaced per plugin (its barista.id). Values are JSON-serializable.
  * Backed by the `kv` table, so it works the same on SQLite and Postgres.
  *
  * A plugin's store is bot-wide. store.guild(id) narrows it to one guild and store.user(id) to one user;

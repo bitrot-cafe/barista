@@ -5,14 +5,14 @@ import { isName, isObject } from './checks.js';
 import { API_PATTERN, FLUXER_RANGE_MAX, validDeclaredRange } from './version.js';
 
 /*
- * A plugin's metadata: its package.json. A folder is a plugin when its package.json has a "bitbot" object;
+ * A plugin's metadata: its package.json. A folder is a plugin when its package.json has a "barista" object;
  * the code is its index.ts. Listing, adding and previewing plugins read this file only, so they never run
  * plugin code.
  *
  *   {
- *     "name": "bitbot-plugin-whoami", "version": "1.0.0", "description": "...", "author": "...",
+ *     "name": "barista-plugin-whoami", "version": "1.0.0", "description": "...", "author": "...",
  *     "repository": "https://...",
- *     "bitbot": {
+ *     "barista": {
  *       "api": "0.6",            // the bot API it needs
  *       "fluxer": "3",           // the fluxer.js versions it works with (semver range), required
  *       "id": "whoami",          // its data identity: settings scope, store namespace (unique)
@@ -30,7 +30,7 @@ import { API_PATTERN, FLUXER_RANGE_MAX, validDeclaredRange } from './version.js'
 export type PluginMeta = {
   /** The id in use: the one root gave it (plugin_ids), else the one it declares. */
   id: string;
-  /** What it declares as bitbot.id, when root gave it another id (set by the folder scan). */
+  /** What it declares as barista.id, when root gave it another id (set by the folder scan). */
   declaredId?: string;
   title: string;
   version: string;
@@ -92,7 +92,7 @@ function checkSetting(key: string, def: unknown): string | null {
 }
 
 /**
- * Read a plugin's package.json text. `null`: not a plugin (no file, or no "bitbot" object). Otherwise the
+ * Read a plugin's package.json text. `null`: not a plugin (no file, or no "barista" object). Otherwise the
  * metadata, or a `problem` that keeps it from loading (it's still listed, so the mistake gets seen).
  * Never throws.
  */
@@ -102,50 +102,53 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
   try {
     pkg = JSON.parse(packageJson);
   } catch {
-    // Can't tell whether it's meant to be a plugin; a "bitbot" key in the text says it probably is.
-    return /"bitbot"\s*:/.test(packageJson) ? { problem: "package.json isn't valid JSON" } : null;
+    // Can't tell whether it's meant to be a plugin; a "barista" key in the text says it probably is.
+    return /"barista"\s*:/.test(packageJson) ? { problem: "package.json isn't valid JSON" } : null;
   }
-  if (!isObject(pkg) || !isObject(pkg.bitbot)) return null;
-  const b = pkg.bitbot;
+  if (!isObject(pkg)) return null;
+  // Written for the bot under its old name: said, or it would just not be there.
+  if (!isObject(pkg.barista))
+    return isObject(pkg.bitbot) ? { problem: 'its package.json has a "bitbot" section, which is now called "barista"' } : null;
+  const b = pkg.barista;
   const problems: string[] = [];
   const id = str(b.id);
-  if (!id) problems.push('no "bitbot.id" (the name of the plugin\'s settings and data; added in bot API 0.4)');
-  else if (!isName(id)) problems.push('"bitbot.id" must be lower case letters, digits and "-"');
-  else if (RESERVED_IDS.has(id)) problems.push(`"bitbot.id" "${id}" is reserved`);
+  if (!id) problems.push('no "barista.id" (the name of the plugin\'s settings and data; added in bot API 0.4)');
+  else if (!isName(id)) problems.push('"barista.id" must be lower case letters, digits and "-"');
+  else if (RESERVED_IDS.has(id)) problems.push(`"barista.id" "${id}" is reserved`);
   const title = str(b.title) ?? id ?? '';
 
   for (const field of ['api', 'fluxer', 'title'] as const) {
-    if (b[field] !== undefined && typeof b[field] !== 'string') problems.push(`"bitbot.${field}" must be a string`);
+    if (b[field] !== undefined && typeof b[field] !== 'string') problems.push(`"barista.${field}" must be a string`);
   }
   // Shown in the prompts root approves: checked here, so a repo can't put its own text there.
-  if (typeof b.api === 'string' && !API_PATTERN.test(b.api.trim())) problems.push('"bitbot.api" must be major.minor, e.g. "0.6"');
+  if (typeof b.api === 'string' && !API_PATTERN.test(b.api.trim())) problems.push('"barista.api" must be major.minor, e.g. "0.6"');
   if (typeof b.fluxer === 'string' && !validDeclaredRange(b.fluxer.trim()))
-    problems.push(`"bitbot.fluxer" must be a semver range (e.g. "3" or "3 || 4"), at most ${FLUXER_RANGE_MAX} characters`);
+    problems.push(`"barista.fluxer" must be a semver range (e.g. "3" or "3 || 4"), at most ${FLUXER_RANGE_MAX} characters`);
   // Shown in every list line and as embed titles, and in the prompts root approves: one plain line.
-  if (title.length > 64) problems.push('"bitbot.title" is longer than 64 characters');
+  if (title.length > 64) problems.push('"barista.title" is longer than 64 characters');
   else if (/[\p{Cc}\u2028\u2029`]/u.test(title))
-    problems.push('"bitbot.title" can\'t contain line breaks, control characters or backticks');
+    problems.push('"barista.title" can\'t contain line breaks, control characters or backticks');
   let roles: string[] | undefined;
   if (b.roles !== undefined) {
     if (Array.isArray(b.roles) && b.roles.every((r) => typeof r === 'string' && isName(r))) roles = b.roles;
-    else problems.push('"bitbot.roles" must be a list of role names (lower case letters, digits, "-")');
+    else problems.push('"barista.roles" must be a list of role names (lower case letters, digits, "-")');
   }
   let cooldown: Cooldown | undefined;
   if (b.cooldown !== undefined) {
     try {
       cooldown = parseCooldown(b.cooldown);
     } catch (error) {
-      problems.push(`"bitbot.cooldown": ${(error as Error).message}`);
+      problems.push(`"barista.cooldown": ${(error as Error).message}`);
     }
   }
   let config: Record<string, SettingDef> | undefined;
   if (b.config !== undefined) {
-    if (!isObject(b.config)) problems.push('"bitbot.config" must be an object of settings');
+    if (!isObject(b.config)) problems.push('"barista.config" must be an object of settings');
     else {
       const bad = Object.entries(b.config)
         .map(([k, d]) => checkSetting(k, d))
         .filter((p): p is string => !!p);
-      if (bad.length) problems.push(...bad.map((p) => `"bitbot.config": ${p}`));
+      if (bad.length) problems.push(...bad.map((p) => `"barista.config": ${p}`));
       else config = b.config as Record<string, SettingDef>;
     }
   }
@@ -157,7 +160,7 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
     const groups = b.requireOneOf;
     const declared = isObject(b.config) ? b.config : {};
     if (!Array.isArray(groups) || !groups.every((g) => Array.isArray(g) && g.length >= 2 && g.every((k) => typeof k === 'string')))
-      problems.push('"bitbot.requireOneOf" must be a list of groups, each a list of at least two setting names');
+      problems.push('"barista.requireOneOf" must be a list of groups, each a list of at least two setting names');
     else {
       const list = groups as string[][];
       // Own keys only: "constructor" and "__proto__" are "in" every object.
@@ -165,11 +168,11 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
       const perGuild = list.flat().filter((k) => Object.hasOwn(declared, k) && isObject(declared[k]) && declared[k].perGuild === true);
       const keys = list.map((g) => [...g].sort().join('\u0000'));
       if (unknown.length)
-        problems.push(`"bitbot.requireOneOf" names settings that aren't in "bitbot.config": ${[...new Set(unknown)].join(', ')}`);
+        problems.push(`"barista.requireOneOf" names settings that aren't in "barista.config": ${[...new Set(unknown)].join(', ')}`);
       else if (perGuild.length)
-        problems.push(`"bitbot.requireOneOf": a perGuild setting can't be in a group (${[...new Set(perGuild)].join(', ')})`);
-      else if (list.some((g) => new Set(g).size !== g.length)) problems.push('"bitbot.requireOneOf": a group names a setting twice');
-      else if (new Set(keys).size !== keys.length) problems.push('"bitbot.requireOneOf": the same group is listed twice');
+        problems.push(`"barista.requireOneOf": a perGuild setting can't be in a group (${[...new Set(perGuild)].join(', ')})`);
+      else if (list.some((g) => new Set(g).size !== g.length)) problems.push('"barista.requireOneOf": a group names a setting twice');
+      else if (new Set(keys).size !== keys.length) problems.push('"barista.requireOneOf": the same group is listed twice');
       else requireOneOf = list;
     }
   }
@@ -178,16 +181,16 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
     const entries = isObject(b.requires) ? Object.entries(b.requires) : [];
     // Shown in prompts and lists: names and ranges are checked here.
     if (!isObject(b.requires) || !entries.every(([k, v]) => isName(k) && typeof v === 'string' && v.trim() !== '' && validDeclaredRange(v)))
-      problems.push('"bitbot.requires" must map plugin ids to semver ranges, e.g. { "economy": "^1.2" }');
-    else if (entries.length > 10) problems.push('"bitbot.requires" names more than 10 plugins');
-    else if (id && Object.hasOwn(b.requires, id)) problems.push('"bitbot.requires" names the plugin itself');
+      problems.push('"barista.requires" must map plugin ids to semver ranges, e.g. { "economy": "^1.2" }');
+    else if (entries.length > 10) problems.push('"barista.requires" names more than 10 plugins');
+    else if (id && Object.hasOwn(b.requires, id)) problems.push('"barista.requires" names the plugin itself');
     else if (entries.length) requires = Object.fromEntries(entries.map(([k, v]) => [k, (v as string).trim()]));
   }
   let allowScripts: string[] | undefined;
   if (b.allowScripts !== undefined) {
     if (Array.isArray(b.allowScripts) && b.allowScripts.every((p) => typeof p === 'string' && PACKAGE.test(p)))
       allowScripts = b.allowScripts;
-    else problems.push('"bitbot.allowScripts" must be a list of package names');
+    else problems.push('"barista.allowScripts" must be a list of package names');
   }
   if (problems.length) return { problem: problems.join('; '), id, title };
 
