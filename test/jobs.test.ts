@@ -19,6 +19,7 @@ let conn: Awaited<ReturnType<typeof openDb>>;
 before(async () => {
   conn = openDb(process.env.TEST_DATABASE_URL ?? 'sqlite::memory:');
   await migrate(conn);
+  countQueries();
   setDb(conn);
 });
 after(async () => {
@@ -47,13 +48,27 @@ function setup(t: TestContext) {
   return { lines, advance: (ms: number) => t.mock.timers.tick(ms) };
 }
 
+/** Queries on their way to the database, or back. */
+let queries = 0;
+function countQueries() {
+  const executor = conn.getExecutor();
+  const real = executor.executeQuery.bind(executor);
+  executor.executeQuery = async (...args) => {
+    queries++;
+    try {
+      return await real(...args);
+    } finally {
+      queries--;
+    }
+  };
+}
+
 /**
- * Let I/O and promises settle. setImmediate and performance.now aren't faked: a little real time passes,
- * enough for database round trips (Postgres is over a socket).
+ * Let I/O and promises settle: until no query has been running for 30 turns of the event loop (setImmediate isn't faked).
+ * Not for a fixed time: a database can always be slower than that.
  */
 const settle = async () => {
-  const until = performance.now() + (process.env.TEST_DATABASE_URL ? 60 : 5);
-  for (let i = 0; i < 30 || performance.now() < until; i++) await new Promise((r) => setImmediate(r));
+  for (let quiet = 0; quiet < 30; quiet = queries ? 0 : quiet + 1) await new Promise((r) => setImmediate(r));
 };
 
 /** A loaded plugin with these handlers, its setup done, the scheduler started. Returns its bot.jobs. */
@@ -110,10 +125,7 @@ test('a one-shot runs when due, with its payload, and is deleted; a key replaces
   assert.deepEqual(seen[0]!.payload, { text: 'replaced' });
   assert.equal(seen[0]!.late, 0);
   assert.equal(await api.get('r:1'), null);
-  // Its row goes after the handler is done: a slow database can need longer than one settle.
-  const rows = () => database().selectFrom('timers').selectAll().where('kind', '=', 'job').execute();
-  for (let i = 0; i < 20 && (await rows()).length; i++) await settle();
-  assert.equal((await rows()).length, 0);
+  assert.equal((await database().selectFrom('timers').selectAll().where('kind', '=', 'job').execute()).length, 0);
 });
 
 test('a delay under 5 s is raised to 5 s (warned once per load); a self-rescheduling handler runs every 5 s, not in a loop', async (t) => {
@@ -292,27 +304,30 @@ test('a stored row that doesn’t read back is skipped with a warning; the rest 
 
 test('maxLate: 0 runs a job a timer fires a little late (real timers)', async () => {
   const seen: string[] = [];
-  for (let i = 0; i < 5; i++)
-    await database()
-      .insertInto('timers')
-      .values({
+  // Due in a moment, so that storing and loading them isn't what makes them late.
+  const soon = Date.now() + 500;
+  await database()
+    .insertInto('timers')
+    .values(
+      [0, 1, 2, 3, 4].map((i) => ({
         key: `job:exact:k${i}`,
         kind: 'job',
         owner: 'exact',
         guild_id: '',
-        due_at: new Date(Date.now() + 2 + i).toISOString(),
+        due_at: new Date(soon + i).toISOString(),
         payload: 'null',
         name: 'go',
         repeat: '',
         options: JSON.stringify({ maxLate: 0, ifInterrupted: 'rerun' }),
         running_at: null,
         attempts: 0,
-      })
-      .execute();
+      })),
+    )
+    .execute();
   await jobs.loadJobs();
   plugin('exact', { go: async (job) => void seen.push(job.key) });
   try {
-    const until = Date.now() + 2_000;
+    const until = Date.now() + 5_000;
     while (seen.length < 5 && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
   } finally {
     jobs.stopJobs();
