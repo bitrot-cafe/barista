@@ -268,6 +268,24 @@ export function moveRules(
 // --- Deciding ---
 
 /** The rule that decides, and (an allow) every permission lifted at that step. */
+/**
+ * For deleting data (data.ts): `run` deletes the rows, with no other rule change in between; then memory loses the rules
+ * naming the user, or everything about the plugin. Nothing changes in memory if it throws.
+ */
+export function withRulesGone<T>({ userId, pluginId }: { userId?: string; pluginId?: string }, run: () => Promise<T>): Promise<T> {
+  return serial(async () => {
+    const result = await run();
+    for (const [guildId, map] of rules) {
+      for (const [key, r] of map)
+        if ((r.principal.type === 'user' && r.principal.id === userId) || (r.target.type === 'plugin' && r.target.name === pluginId))
+          map.delete(key);
+      if (!map.size) rules.delete(guildId);
+    }
+    if (pluginId !== undefined) for (const [guildId, ids] of off) if (ids.delete(pluginId) && !ids.size) off.delete(guildId);
+    return result;
+  });
+}
+
 export type Decision = { rule: Rule; grants: ReadonlySet<PermissionString> };
 
 /** Whether a guild has rules of this kind for any of these targets: no lookups are needed otherwise. */

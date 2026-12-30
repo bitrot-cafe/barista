@@ -112,6 +112,12 @@ test('parseRepoUrl: the folder name is <host>-<owner>-<repo>', () => {
   assert.equal(name('https://github.com/a/node_modules'), 'gh-a-nodemodules');
 });
 
+test('a URL with a login in it: says where the login goes, and not what it was', () => {
+  const { error } = parseRepoUrl('https://user:hunter2@github.com/a/b') as { error: string };
+  assert.match(error, /config\/git-credentials/);
+  assert.doesNotMatch(error, /hunter2/);
+});
+
 test('parseRepoUrl: unsafe URLs, and URLs that give no name, are refused; --name replaces the derived name', () => {
   for (const bad of [
     'http://github.com/a/b', // not https

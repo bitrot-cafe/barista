@@ -100,6 +100,9 @@ export function loadPermissions(): string | null {
   return path;
 }
 
+/** The roles permissions.yaml gives a user by name. */
+export const listedRoles = (userId: string) => [...roles].filter(([, def]) => def.users.has(userId)).map(([name]) => name);
+
 /** For tests. */
 export const setRoles = (text: string) => void (roles = parsePermissions(text));
 

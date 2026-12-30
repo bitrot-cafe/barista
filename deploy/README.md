@@ -71,6 +71,39 @@ template next to yours as `config/<id>.example.yaml`.
 `!admin config access-sync` shows secrets only as "(set)" / missing, never the value. Back up `config/`
 with the database: it holds the secrets.
 
+### Private plugin repos
+
+A plugin repo that needs a login gets it from `config/git-credentials`. Write it yourself, readable by the bot's user only:
+
+```sh
+sudo install -m 600 -o 1000 -g 1000 /dev/null config/git-credentials
+sudo ${EDITOR:-nano} config/git-credentials
+```
+
+```
+# Every repo on this host:
+https://barista:<token>@git.example.org
+# One repo. It's used before a line for its host:
+https://barista:<token>@github.com/example/private-plugins
+```
+
+Then `!root plugins add https://git.example.org/team/plugins`: the plain URL, never one with the login in it. A changed file
+counts from the next `add` or `update`, without a restart.
+
+Give the bot a token that can only **read**:
+
+| Host | Token | User name |
+|---|---|---|
+| GitHub | A fine-grained token for just that repo, with *Contents: read-only* | Anything, not empty |
+| GitLab | The repo's deploy token, with `read_repository` | The deploy token's |
+| Forgejo, Gitea | A token with *repository: read*, from an account of the bot's own that can only see these repos | That account's |
+
+- `@`, `:`, `/`, `%`, `#` or `?` in a user name or token must be percent-encoded (`@` is `%40`). A line the bot can't read is skipped, and the log
+  gives its number.
+- Every plugin runs as the bot, so a plugin can read this file, like the rest of `config/`.
+- `add` and `update` show a repo's plugins and commit titles in the channel you type them in. For a private repo, pick a private one.
+- A plugin's npm dependencies are installed without these logins, so they have to be public.
+
 ## Small install (SQLite)
 
 For a small community, skip Postgres. In `compose.yaml`:
@@ -126,8 +159,8 @@ copies in one transaction, and checks row counts.
 
 ## Updating
 
-- **Core:** tag a release in this repo (`git tag -a v0.12.0 -m … && git push origin v0.12.0`). CI publishes
-  `ghcr.io/bitrot-cafe/barista:0.12.0`. Bump the tag in `compose.yaml`, then `docker compose pull && docker compose up -d`.
+- **Core:** tag a release in this repo (`git tag -a v0.13.0 -m … && git push origin v0.13.0`). CI publishes
+  `ghcr.io/bitrot-cafe/barista:0.13.0`. Bump the tag in `compose.yaml`, then `docker compose pull && docker compose up -d`.
   Database migrations run automatically at startup (on SQLite and Postgres alike).
   With Podman's `podman-compose` and a floating tag (`:0`), recreate explicitly: `pull && down && up -d`.
 - **Settings:** `!admin config` (persisted in the database; no restart, except where marked).
@@ -141,8 +174,8 @@ copies in one transaction, and checks row counts.
 Bot root can make the bot download and run code from any HTTPS git repo, and plugins run with the bot's
 token, its secrets and its database. Give root only to people who already have access to the host, and only
 add repos you trust. Every add, update, remove and restart is posted to the log channel and recorded in the
-audit log (`!admin audit`). Admins can't install code or change root-only settings; they can start and stop enabled plugins (a stop restarts
-the bot), except ones root protected. `permissions.yaml` is
+audit log (`!admin audit`). Admins can't install code or change root-only settings; they can start and stop enabled plugins, except
+ones root protected. `permissions.yaml` is
 mounted read-only, so nothing in chat can change who holds a role.
 
 ## SELinux

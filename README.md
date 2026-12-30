@@ -44,6 +44,8 @@ The prefix is `!` by default (each server can choose its own), and mentioning th
 | `!admin audit [page]` | admin | Who changed what: the newest 100 entries, 10 a page |
 | `!admin plugins` | admin | A menu of the plugins: pick one for its details and to act on it; also `list`, `start`, `stop` (see below) |
 | `!root plugins …` | root | Install, enable, update and remove plugins (see below) |
+| `!root data user <user> [--delete]` | root | What the bot stores about a user, and deleting it (see Stored data) |
+| `!root data plugin <id> [--delete]` | root | What a disabled or removed plugin left behind, and deleting it |
 | `!root restart` | root | Restart the bot |
 | `!root debug [on\|off]` | root | Debug mode: debug logs, error details in replies, plugin guardrails off |
 | `!root helppage` | root | Regenerate the web help page |
@@ -141,11 +143,25 @@ Emotes only in one channel: `!community rules deny everywhere addemote`, then `a
   When a plugin update changes its settings, the new template is written as `config/<id>.example.yaml`.
 - **Secrets** (tokens, passwords) never go in the database or chat. The core's come from the environment, or
   better, a file: any variable `X` can be given as `X_FILE=/path` (how Docker/compose secrets work). A
-  plugin's go in its config file.
+  plugin's go in its config file, and logins for private plugin repos in `config/git-credentials`.
 - **Database:** SQLite by default (`data/barista.db`), which suits small communities; Postgres for large
   ones (`BARISTA_DATABASE_URL=postgres://…`). The schema is portable, so migrations run on both at startup and
   `db:copy` moves data between them (`pnpm db:copy --from <url> --to <url>` in a checkout; in the image,
   `node --import tsx src/db/copy.ts …`, see deploy/README.md). CI runs the tests on both.
+
+## Stored data
+
+What the bot keeps about people, all of it in its database: what plugins store under a user (scores, reminders), their scheduled
+jobs and long cooldowns, server rules that name them, the audit log, and who last changed a setting, plugin or rule. It stays
+until it's deleted.
+
+- `!root data user <user>` shows what's stored about someone, as counts. `--delete` deletes it after ✅, for good. A mention or an ID;
+  an ID also works for an account that's gone. Where they did something (the audit log, a setting they changed), they become
+  "deleted user".
+- It reports, and leaves, what the bot can't judge: a setting, a plugin's own entry, a config file or `permissions.yaml` that names them.
+  Chat messages, the log channel, log files and backups aren't the bot's to delete.
+- `!root data plugin <id>` does the same for what a plugin left behind (settings, entries, jobs, servers' rules on it). Disable the
+  plugin first. Its config file stays, since it can hold secrets.
 
 ## Web help page
 
@@ -268,6 +284,17 @@ An error nothing catches still restarts the bot, but is first recorded, with the
 within 10 minutes is **disabled** at the next start (logged, audited; re-enable it once fixed). 3 crashes
 that can't be traced to a plugin start the bot in safe mode, for that boot only. A plugin crashing the bot
 less often than that (about once every 5 minutes or slower) is never disabled: the logs name it each time.
+
+**Private repos.** A repo that needs a login gets it from `config/git-credentials`, a file you write on the host. One login a line,
+for a whole host or for one repo (which goes first):
+
+```
+https://<user>:<token>@git.example.org
+https://<user>:<token>@github.com/<owner>/<repo>
+```
+
+Then add the repo by its plain URL. The file is read each time, so a new token needs no restart, and only that repo's own URL is
+ever sent the login. How to make a token that can only read: deploy/README.md.
 
 **Safe mode:** `BARISTA_SAFE_MODE=true` starts the bot with no plugins at all, so one that breaks the bot can be
 disabled from chat. Remove it and restart afterwards. Not covered by any of the above, because plugins run
@@ -451,7 +478,8 @@ export default plugin;
     ```
   - A repeating job runs at most once for any gap (downtime, the plugin stopped), then at its next slot.
   - `key` (unique in the plugin) replaces an existing job; `bot.jobs.cancel(key)`, `get(key)`, `list(prefix)`.
-    `guildId` names the guild a job is about. `payload` is JSON, up to 16 KB.
+    `guildId` names the guild a job is about, and `userId` the user: set it if the run stores something about them, so
+    deleting their data cancels it. `payload` is JSON, up to 16 KB.
   - At most 4 of a plugin's jobs run at once (the rest wait, in due order), and a plugin has at most 10,000.
     Jobs run as the plugin: a soft stop waits for them, and a stopped plugin's jobs wait for it. They're
     stored under its id. `!admin jobs` lists them (never their payloads).
@@ -506,6 +534,8 @@ export default plugin;
   values), backed by the bot's database. `bot.store.guild(guildId)` and `.user(userId)` narrow it.
   `listUsers(prefix)` reads a key from every user at once (for a leaderboard): `bot.store.guild(g).listUsers('score:')`
   returns `{ userId, key, value }` for each user's entries in that guild.
+- **Storing something about a user:** keep it under `.user(userId)` (or in a job with their `userId`), not in a key or value of
+  your own. That's how `!root data user` finds and deletes it.
 - **Servers decide who uses your commands** (`!community`). Declare what a command needs in `userPermissions` rather than
   checking by hand: a server's allow can't lift a check it can't see. Where a server has your plugin off, its commands
   and that server's events don't reach it (you still hear the bot join and leave servers), and jobs with a `guildId`
@@ -541,7 +571,7 @@ export default plugin;
 ### Plugin API versions
 
 The plugin API (the `bot` object and the plugin format) is versioned with the bot itself: its version is
-the bot's `major.minor`, currently **0.9** (`src/version.ts` reads it from `package.json`). From 1.0 on,
+the bot's `major.minor`, currently **0.13** (`src/version.ts` reads it from `package.json`). From 1.0 on,
 a minor release only adds to the API and a new major may break plugins. **While the bot is on 0.x,
 anything can change in any minor release**: plugins are best effort and may need updating. 0.4 changed
 the plugin format (metadata moved into package.json), so 0.3 plugins don't load until updated. 0.5
@@ -551,7 +581,7 @@ replaced `bot.limits` with `bot.resolveLimit`, and took the bot-set `origin` and
 typed options (`options`, `ctx.options`, `bot.command`). 0.7 added menus (`ctx.menu` and the one-step
 versions, `bot.onReactions`, `bot.sameEmoji`) and made `ctx.signal` belong to its run. 0.8 added scheduled jobs (`jobs` on a plugin, `bot.jobs`), `store.listUsers` and the
 `timezone` setting type. 0.9 added plugins using other plugins (`requires`, `exports`, `bot.plugin`) and
-`bot.isEnabledIn`.
+`bot.isEnabledIn`. 0.13 added `userId` to scheduled jobs.
 
 **fluxer.js is a second version, declared separately.** The bot's version covers what the bot owns: the
 context's fields and functions, `bot.*`, the package.json fields, settings and storage. The objects plugins

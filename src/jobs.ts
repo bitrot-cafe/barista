@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Client } from '@fluxerjs/core';
 import { Cron } from 'croner';
+import { isId } from './checks.js';
 import { coreSettings } from './core-settings.js';
 import { db } from './db/index.js';
 import { type PluginLoad, runAs, runSignal } from './guard.js';
@@ -46,6 +47,7 @@ type Entry = {
   key: string;
   name: string;
   guildId: string;
+  userId: string;
   due: number;
   repeat: Repeat;
   options: Stored;
@@ -118,6 +120,7 @@ async function save(e: Entry, runningAt: number | null = null) {
     kind: 'job',
     owner: e.owner,
     guild_id: e.guildId,
+    user_id: e.userId,
     due_at: new Date(e.due).toISOString(),
     payload: JSON.stringify(e.payload),
     name: e.name,
@@ -158,6 +161,7 @@ export async function loadJobs(now = Date.now()) {
       key: row.key.slice(`job:${row.owner}:`.length),
       name: row.name,
       guildId: row.guild_id,
+      userId: row.user_id,
       due: Date.parse(row.due_at),
       repeat: parseRepeat(row.repeat),
       options,
@@ -369,7 +373,10 @@ async function start(owner: Owner, e: Entry) {
   // A stop may have begun during the write (or its guild switched the plugin off): leave the job due, unclaimed.
   if (!runnable(owner) || entries.get(e.rowKey) !== e || held(owner, e)) {
     owner.running.delete(e);
-    if (entries.get(e.rowKey) !== e) return void pumpAndArm(owner);
+    if (entries.get(e.rowKey) !== e) {
+      await removeIfGone(e);
+      return void pumpAndArm(owner);
+    }
     e.attempts--;
     e.state = 'idle';
     e.runningSince = undefined;
@@ -422,8 +429,14 @@ async function start(owner: Owner, e: Entry) {
       await save(e).catch((error) => owner.log.warn(`Couldn't update job ${e.key}`, { error: String(error) }));
     else if (await advance(e, Date.now()))
       await save(e).catch((error) => owner.log.warn(`Couldn't update job ${e.key}`, { error: String(error) }));
-  }
+  } else await removeIfGone(e);
   pumpAndArm(owner);
+}
+
+/** Cancelled while it was being claimed or ran: the claim may have put its row back. (Replaced: the row is the newer one's.) */
+async function removeIfGone(e: Entry) {
+  if (entries.has(e.rowKey)) return;
+  await remove(e.rowKey).catch((error) => log.warn(`Couldn't delete job ${e.key} of ${e.owner}`, { error: String(error) }));
 }
 
 function pumpAndArm(owner: Owner) {
@@ -462,6 +475,7 @@ export function jobsFor(id: string, path: string) {
         timezone = zone;
       }
       if (o.guildId !== undefined && o.guildId !== null && !/^\d+$/.test(o.guildId)) throw new Error('`guildId` must be an ID');
+      if (o.userId !== undefined && o.userId !== null && !isId(o.userId)) throw new Error('`userId` must be an ID');
       const serialized = JSON.stringify(o.payload ?? null);
       if (serialized === undefined) throw new Error('`payload` must be JSON');
       if (Buffer.byteLength(serialized) > MAX_PAYLOAD) throw new Error(`\`payload\` is over ${MAX_PAYLOAD / 1024} KB`);
@@ -516,6 +530,7 @@ export function jobsFor(id: string, path: string) {
         key,
         name,
         guildId,
+        userId: o.userId ?? '',
         due,
         repeat,
         options: stored,
@@ -563,12 +578,48 @@ function infoOf(e: Entry): JobInfo {
     dueAt: new Date(e.due),
     payload: e.payload,
     guildId: e.guildId || null,
+    userId: e.userId || null,
     maxLate: e.options.maxLate ?? Number.POSITIVE_INFINITY,
     ifInterrupted: e.options.ifInterrupted,
     gaveUp: e.state === 'gaveUp',
     ...(e.options.timezone ? { timezone: e.options.timezone } : {}),
     ...(e.repeat && 'every' in e.repeat ? { every: e.repeat.every } : {}),
     ...(e.repeat && 'cron' in e.repeat ? { cron: e.repeat.cron } : {}),
+  };
+}
+
+// --- Deleting data (data.ts) ---
+
+/**
+ * Take every matching job out of memory, at once: none starts from here on. The caller deletes their rows, or calls
+ * `restore` if that fails. `running`: some were; they finish, and aren't scheduled again.
+ */
+export function dropJobs(match: (job: { owner: string; userId: string }) => boolean) {
+  const dropped = [...entries.values()].filter(match);
+  for (const e of dropped) {
+    entries.delete(e.rowKey);
+    const owner = owners.get(e.owner);
+    if (e.state !== 'queued') continue;
+    e.state = 'idle';
+    if (owner) owner.queue = owner.queue.filter((q) => q !== e);
+  }
+  arm();
+  return {
+    running: dropped.some((e) => e.state === 'running'),
+    async restore() {
+      for (const e of dropped) {
+        if (entries.has(e.rowKey)) continue; // scheduled anew meanwhile
+        entries.set(e.rowKey, e);
+        if (e.state !== 'running' || owners.get(e.owner)?.running.has(e)) continue;
+        // It finished meanwhile, and its row went with it.
+        e.state = 'idle';
+        e.attempts = 0;
+        e.runningSince = undefined;
+        if (await advance(e, Date.now()))
+          await save(e).catch((error) => log.warn(`Couldn't update job ${e.key} of ${e.owner}`, { error: String(error) }));
+      }
+      arm();
+    },
   };
 }
 

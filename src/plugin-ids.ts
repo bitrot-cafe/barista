@@ -54,7 +54,7 @@ export async function idProblem(path: string, id: string, folders: PluginFolder[
 }
 
 /** Counts of what's stored under an id, as one line ("nothing" if empty). */
-function describeData(d: Awaited<ReturnType<typeof dataUnder>>) {
+export function describeData(d: Awaited<ReturnType<typeof dataUnder>>) {
   const parts = [
     d.settings ? `${d.settings} setting(s)${d.settingsGuilds ? ` (in ${d.settingsGuilds} guild(s))` : ''}` : '',
     d.entries

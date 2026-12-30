@@ -5,6 +5,7 @@ import * as pluginOps from './0003_plugin_ops.js';
 import * as pluginIds from './0004_plugin_ids.js';
 import * as jobs from './0005_jobs.js';
 import * as guildRules from './0006_guild_rules.js';
+import * as userData from './0007_user_data.js';
 
 /** Every migration, in order. Names sort in the order they must run; never rename or edit a shipped one. */
 export const migrations: Record<string, Migration> = {
@@ -14,4 +15,5 @@ export const migrations: Record<string, Migration> = {
   '0004_plugin_ids': pluginIds,
   '0005_jobs': jobs,
   '0006_guild_rules': guildRules,
+  '0007_user_data': userData,
 };

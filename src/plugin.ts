@@ -419,6 +419,8 @@ export type JobOptions = {
   payload?: Json;
   /** The guild it's about: its time zone, and (with guild rules) skipped where the plugin is off. */
   guildId?: string | null;
+  /** The user it's about: deleting their data (`!root data user`) deletes it. Set it if the run stores something about them. */
+  userId?: string | null;
   /** Unique within the plugin (up to 100 characters): scheduling under an existing key replaces that job. Default: a random one. */
   key?: string;
 };
@@ -431,6 +433,7 @@ export type JobInfo = {
   dueAt: Date;
   payload: Json;
   guildId: string | null;
+  userId: string | null;
   maxLate: number;
   ifInterrupted: 'rerun' | 'skip';
   /** Cut off by 3 crashes: kept, never run again. Cancel it or schedule it anew under its key. */

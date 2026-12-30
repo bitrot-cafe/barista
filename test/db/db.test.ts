@@ -194,7 +194,7 @@ test('store: namespaced, per guild, JSON values, prefix listing is literal and c
 });
 
 test('store: per-user entries, and deleting everything about a user', async () => {
-  const { deleteUserData, userDataSummary } = await import('../../src/store.js');
+  const { deleteUserData, holdsAnything, userData } = await import('../../src/data.js');
   const U = '1234567890123456789';
   const a = createStore('plugin-a');
   await a.user(U).set('xp', 10);
@@ -205,12 +205,12 @@ test('store: per-user entries, and deleting everything about a user', async () =
   assert.equal(await a.get('xp'), 'bot-wide, not about the user');
   assert.equal(await a.guild(GUILD).user(U).get('warnings'), 2);
   assert.equal(await a.user(U).guild(GUILD).get('warnings'), 2); // order doesn't matter
-  assert.deepEqual(await userDataSummary(U), [
-    { plugin: 'plugin-a', entries: 2 },
-    { plugin: 'plugin-b', entries: 1 },
+  assert.deepEqual((await userData(U)).entries, [
+    { name: 'plugin-a', n: 2 },
+    { name: 'plugin-b', n: 1 },
   ]);
-  assert.equal(await deleteUserData(U), 3);
-  assert.deepEqual(await userDataSummary(U), []);
+  assert.equal((await deleteUserData(U)).entries, 3);
+  assert.equal(holdsAnything(await userData(U)), false);
   assert.equal(await a.get('xp'), 'bot-wide, not about the user');
   assert.throws(() => a.user('me'), /isn't a user ID/);
 });

@@ -108,7 +108,14 @@ export function takeCooldown(
       if (settled) return;
       settled = true;
       for (const { limit, key, t } of reserved) {
-        if (limit.seconds > PERSIST_OVER_S) persist(key, t, command.origin ?? 'core', limit.per === 'guild' ? (who.guildId ?? '') : '');
+        if (limit.seconds > PERSIST_OVER_S)
+          persist(
+            key,
+            t,
+            command.origin ?? 'core',
+            limit.per === 'guild' ? (who.guildId ?? '') : '',
+            key.startsWith('u:') ? who.userId : '',
+          );
       }
     },
     release() {
@@ -126,8 +133,16 @@ export function takeCooldown(
   };
 }
 
-function persist(key: string, t: number, owner: string, guildId: string) {
-  const row = { key: `cooldown:${key}`, kind: 'cooldown', owner, guild_id: guildId, due_at: new Date(t).toISOString(), payload: '{}' };
+function persist(key: string, t: number, owner: string, guildId: string, userId: string) {
+  const row = {
+    key: `cooldown:${key}`,
+    kind: 'cooldown',
+    owner,
+    guild_id: guildId,
+    user_id: userId,
+    due_at: new Date(t).toISOString(),
+    payload: '{}',
+  };
   db()
     .insertInto('timers')
     .values(row)

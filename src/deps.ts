@@ -170,8 +170,10 @@ export async function approve(path: string, lockHash: string, by: string) {
 
 /** Install an approved plugin's dependencies: scripts off, then only the allowed ones' scripts. */
 export async function install(p: PluginFolder, info: DepsInfo) {
-  await runCommand('npm', ['ci', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'], p.dir, 300_000);
-  if (info.allowed.length) await runCommand('npm', ['rebuild', ...info.allowed, '--loglevel=error'], p.dir, 300_000);
+  await runCommand('npm', ['ci', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'], p.dir, {
+    timeoutMs: 300_000,
+  });
+  if (info.allowed.length) await runCommand('npm', ['rebuild', ...info.allowed, '--loglevel=error'], p.dir, { timeoutMs: 300_000 });
   await writeFile(join(p.dir, 'node_modules', MARKER), `${info.lockHash}\n`);
   log.info(
     `Installed dependencies for ${p.path} (${info.total} packages${info.allowed.length ? `; ran install scripts for ${info.allowed.join(', ')}` : ''})`,

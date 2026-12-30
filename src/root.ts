@@ -10,6 +10,7 @@ import { didNotLoad, graceText, startedCard, stoppedCard } from './operate.js';
 import { infoEmbed } from './plugin-info.js';
 import { entriesOf, labels, listTitle, safeModeLine, sections, STATES, type StateKey } from './plugin-list.js';
 import { pluginMenu } from './plugin-menu.js';
+import { dataGroup } from './data-command.js';
 import { settingsChange } from './plugin-config.js';
 import { describeFound, idCommand, idProblem } from './plugin-ids.js';
 import { coreSettings } from './core-settings.js';
@@ -38,6 +39,7 @@ import {
   removeRepo,
   setProtected,
   setStopped,
+  stopAgain,
   stoppedPlugins,
   startAdd,
   type PendingUpdate,
@@ -220,12 +222,11 @@ async function bringUp(
   { folder, info, start }: { folder: PluginFolder; info: DepsInfo | null; start: boolean },
 ): Promise<{ reason: string; stop?: true } | null> {
   if (start) {
-    const by = (await stoppedPlugins()).get(folder.path)?.by;
     if (plugins.some((p) => p.path === folder.path)) return null; // started while the prompt waited
     await setStopped(folder.path, null);
     const failed = info ? await approveAndLoad(folder, info, ctx.user, ctx.client) : await loadLate(folder, ctx.client);
     if (failed?.refused) {
-      await setStopped(folder.path, by ?? who(ctx)); // as in start: a clash leaves it stopped
+      await stopAgain(folder.path); // as in start: a clash leaves it stopped
       return { reason: failed.reason, stop: true };
     }
     log.notice(`Plugin ${folder.path} started by ${who(ctx)}, for one that needs it`);
@@ -831,7 +832,7 @@ const helpPage: Command = {
 /** The !root group. Exported so plugins' root commands can be mounted under it. */
 export const rootGroup: Command = {
   name: 'root',
-  description: 'Bot root: plugins, restarts, debug mode.',
+  description: 'Bot root: plugins, stored data, restarts, debug mode.',
   requiredRole: 'root',
   // Not on the group: see withEmbeds.
   subcommands: withEmbeds([
@@ -860,6 +861,7 @@ export const rootGroup: Command = {
         idCommand,
       ],
     },
+    dataGroup,
     restartCmd,
     debug,
     helpPage,

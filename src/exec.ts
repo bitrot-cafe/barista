@@ -27,6 +27,7 @@ const PASSED_ENV = [
   'NODE_EXTRA_CA_CERTS',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
+  'GIT_SSL_CAINFO',
 ];
 function childEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
@@ -40,13 +41,25 @@ function childEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Run a command (never through a shell) with the reduced environment. Throws its last error lines. */
-export async function runCommand(cmd: string, args: string[], cwd: string, timeoutMs = 120_000) {
+/** `text` without `secret`, best effort: as it is, and as encodeURIComponent writes it. */
+const without = (text: string, secret: string) => text.replaceAll(secret, '•••').replaceAll(encodeURIComponent(secret), '•••');
+
+/**
+ * Run a command (never through a shell) with the reduced environment, plus `env`. Throws its last error lines, without
+ * `hide` (a password it was given).
+ */
+export async function runCommand(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  { timeoutMs = 120_000, env = {}, hide }: { timeoutMs?: number; env?: Record<string, string>; hide?: string } = {},
+) {
   try {
-    const { stdout } = await exec(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, env: childEnv() });
+    const { stdout } = await exec(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, env: { ...childEnv(), ...env } });
     return stdout.trim();
   } catch (error) {
     const e = error as { stderr?: string; message: string };
-    throw new Error(`${cmd} ${args[0]} failed: ${(e.stderr || e.message).trim().split('\n').slice(-3).join(' ')}`);
+    const text = `${cmd} ${args[0]} failed: ${(e.stderr || e.message).trim().split('\n').slice(-3).join(' ')}`;
+    throw new Error(hide ? without(text, hide) : text);
   }
 }

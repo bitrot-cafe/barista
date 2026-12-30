@@ -222,6 +222,11 @@ export async function loadSettings() {
   }
 }
 
+/** A scope's stored values were deleted from the database: forget them. */
+export function forgetStored(scope: string) {
+  for (const map of stored.values()) for (const k of map.keys()) if (k.startsWith(id(scope, ''))) map.delete(k);
+}
+
 /** Where a setting's value comes from, and what it is. Pass a guild for perGuild settings. */
 export function resolve(scope: string, key: string, guildId = GLOBAL): Resolved {
   const def = defOf(scope, key);

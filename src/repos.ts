@@ -8,6 +8,7 @@ import { NONE } from './db/schema.js';
 import { runCommand } from './exec.js';
 import { parseLock, type DepsInfo } from './deps.js';
 import { coreSettings } from './core-settings.js';
+import { CREDENTIALS_FILE, explain, gitEnv, loginFor } from './git-credentials.js';
 import { createLogger } from './logger.js';
 import { parseMeta, type PluginMeta } from './plugin-meta.js';
 import { code } from './text.js';
@@ -244,14 +245,25 @@ export async function stoppedPlugins(): Promise<Map<string, Stopped>> {
   return stopped;
 }
 
-/** Mark an enabled plugin stopped (`by`), or clear it (null). False if it isn't enabled. */
+/**
+ * Mark an enabled plugin stopped (`by`), or clear it (null). False if it isn't enabled. Clearing keeps who stopped it, for
+ * `stopAgain`.
+ */
 export async function setStopped(path: string, by: string | null): Promise<boolean> {
   const result = await db()
     .updateTable('plugins_enabled')
-    .set(by === null ? { stopped_at: null, stopped_by: null } : { stopped_at: now(), stopped_by: by })
+    .set(by === null ? { stopped_at: null } : { stopped_at: now(), stopped_by: by })
     .where('path', '=', path)
     .executeTakeFirst();
   return Number(result.numUpdatedRows) > 0;
+}
+
+/**
+ * Put back the mark of a plugin that couldn't start. Who stopped it is what the database says now, not what was read before
+ * the start: their data may have been deleted in between.
+ */
+export async function stopAgain(path: string) {
+  await db().updateTable('plugins_enabled').set({ stopped_at: now() }).where('path', '=', path).execute();
 }
 
 /** Ids of the plugins root protected (only root starts, stops or configures them). */
@@ -345,7 +357,7 @@ export function parseRepoUrl(raw: string, name?: string): { name: string; url: s
     return { error: "that isn't a URL" };
   }
   if (url.protocol !== 'https:') return { error: 'only https:// URLs are allowed' };
-  if (url.username || url.password) return { error: "URLs with credentials in them aren't allowed" };
+  if (url.username || url.password) return { error: `URLs with a login in them aren't allowed: put it in \`${CREDENTIALS_FILE}\`` };
   if (name === undefined) {
     const segments = url.pathname.split('/').filter(Boolean);
     const parts = {
@@ -381,6 +393,15 @@ export const validRef = (ref: string) => /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.t
 // ---- git / npm ----------------------------------------------------------------------------------
 
 const git = (dir: string, ...args: string[]) => runCommand('git', args, dir);
+/** A git command that goes to the network: with the repo's login, if config/git-credentials has one. */
+async function remoteGit(url: string, dir: string, args: string[], timeoutMs?: number) {
+  const login = await loginFor(url);
+  try {
+    return await runCommand('git', args, dir, { timeoutMs, env: gitEnv(url, login), hide: login?.password });
+  } catch (error) {
+    throw new Error(explain((error as Error).message, url, login));
+  }
+}
 export const repoDir = (name: string) => join(reposDir, name);
 /** Where a clone is built before it's swapped into place. A dot-folder, so scans never see it. */
 const stagingDir = (name: string) => join(reposDir, `.staging-${name}`);
@@ -389,7 +410,7 @@ const stagingDir = (name: string) => join(reposDir, `.staging-${name}`);
 async function clone(row: Pick<RepoRow, 'url' | 'ref' | 'commit'>, dir: string) {
   await rm(dir, { recursive: true, force: true });
   await mkdir(reposDir, { recursive: true });
-  await runCommand('git', ['clone', '--quiet', ...(row.ref ? ['--branch', row.ref] : []), '--', row.url, dir], reposDir, 300_000);
+  await remoteGit(row.url, reposDir, ['clone', '--quiet', ...(row.ref ? ['--branch', row.ref] : []), '--', row.url, dir], 300_000);
   if (row.commit) await git(dir, 'checkout', '--quiet', '--detach', row.commit);
   await ignoreInstalls(dir);
   return git(dir, 'rev-parse', 'HEAD');
@@ -408,11 +429,11 @@ async function ignoreInstalls(dir: string) {
 }
 
 /** Commit-ish to update to: the tracked branch or tag on origin, or origin's default branch. */
-async function target(dir: string, ref: string) {
+async function target(url: string, dir: string, ref: string) {
   if (!ref) {
     // origin/HEAD is set at clone time and fetch never moves it: ask origin, so a default branch renamed
     // or switched since is followed. Offline (or not supported), the last known one is used.
-    await git(dir, 'remote', 'set-head', 'origin', '--auto').catch(() => {});
+    await remoteGit(url, dir, ['remote', 'set-head', 'origin', '--auto']).catch(() => {});
     return git(dir, 'rev-parse', 'origin/HEAD');
   }
   const remote = await git(dir, 'rev-parse', '--verify', '--quiet', `origin/${ref}^{commit}`).catch(() => '');
@@ -481,7 +502,7 @@ async function repairRepo(row: RepoRow) {
     () => true,
     () => false,
   );
-  if (!have) await git(dir, 'fetch', '--quiet', '--tags', 'origin');
+  if (!have) await remoteGit(row.url, dir, ['fetch', '--quiet', '--tags', 'origin']);
   await git(dir, 'checkout', '--quiet', '--detach', row.commit);
 }
 
@@ -699,9 +720,9 @@ export async function previewUpdates(only?: string): Promise<{ pending: PendingU
   for (const r of rows) {
     try {
       const dir = repoDir(r.name);
-      await git(dir, 'fetch', '--quiet', '--tags', 'origin');
+      await remoteGit(r.url, dir, ['fetch', '--quiet', '--tags', 'origin']);
       const from = await git(dir, 'rev-parse', 'HEAD');
-      const to = await target(dir, r.ref);
+      const to = await target(r.url, dir, r.ref);
       if (from === to) continue;
       const range = `${from}..${to}`;
       pending.push({

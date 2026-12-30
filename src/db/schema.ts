@@ -79,6 +79,8 @@ export type TimersTable = {
    */
   owner: string;
   guild_id: string;
+  /** The user it's about (0007), '' if none: deleting their data deletes it. */
+  user_id: ColumnType<string, string | undefined, string>;
   due_at: string;
   /** JSON object. */
   payload: string;
@@ -116,6 +118,7 @@ export type PluginsEnabledTable = {
   enabled_by: string | null;
   /** Set while an admin has it stopped (0003): enabled, but not loaded at startup. */
   stopped_at: string | null;
+  /** Who stopped it last; it's stopped only while stopped_at is set. */
   stopped_by: string | null;
 };
 
@@ -181,6 +184,19 @@ export type Database = {
   guild_plugins_off: GuildPluginsOffTable;
   guild_rules: GuildRulesTable;
 };
+
+/** Every column that says who did something, as "name (id)" (null: the bot): deleting a user's data clears them from it (data.ts). */
+export const BY_COLUMNS = {
+  // The first three in the order removeRepo writes them (repos.ts), so the two can't deadlock.
+  plugin_repos: ['updated_by'],
+  plugins_enabled: ['enabled_by', 'stopped_by'],
+  plugin_approvals: ['approved_by'],
+  settings: ['updated_by'],
+  plugins_protected: ['protected_by'],
+  plugin_ids: ['set_by'],
+  guild_plugins_off: ['updated_by'],
+  guild_rules: ['updated_by'],
+} as const satisfies { [T in keyof Database]?: readonly (keyof Database[T])[] };
 
 /** Tables holding data (copied by db:copy), in dependency order. */
 export const DATA_TABLES = [

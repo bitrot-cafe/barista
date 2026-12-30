@@ -110,7 +110,10 @@ test('a one-shot runs when due, with its payload, and is deleted; a key replaces
   assert.deepEqual(seen[0]!.payload, { text: 'replaced' });
   assert.equal(seen[0]!.late, 0);
   assert.equal(await api.get('r:1'), null);
-  assert.equal((await database().selectFrom('timers').selectAll().where('kind', '=', 'job').execute()).length, 0);
+  // Its row goes after the handler is done: a slow database can need longer than one settle.
+  const rows = () => database().selectFrom('timers').selectAll().where('kind', '=', 'job').execute();
+  for (let i = 0; i < 20 && (await rows()).length; i++) await settle();
+  assert.equal((await rows()).length, 0);
 });
 
 test('a delay under 5 s is raised to 5 s (warned once per load); a self-rescheduling handler runs every 5 s, not in a loop', async (t) => {
@@ -432,4 +435,60 @@ test('a run past 5 minutes is warned about once, and shown as running', async (t
   assert.equal(jobs.jobsOf('slow').find((j) => j.key === 'h')?.state, 'running');
   release();
   await settle();
+});
+
+test('deleting data takes jobs out at once: idle and queued ones never run; a running one finishes and leaves no row; restore puts them back', async (t) => {
+  const { advance } = setup(t);
+  const U = '100000000000000077';
+  const ran: string[] = [];
+  let finish = () => {};
+  const { api } = plugin('forget', {
+    quick: async (job) => void ran.push(job.key),
+    slow: (job) => {
+      ran.push(job.key);
+      return new Promise<void>((r) => (finish = r));
+    },
+  });
+  const rows = async () => (await database().selectFrom('timers').select(['key', 'user_id']).orderBy('key').execute()).map((r) => r.key);
+  await assert.rejects(api.schedule('quick', { in: 10_000, userId: 'me', ...opts }), /userId/);
+  await api.schedule('slow', { every: 60_000, key: 'slow', userId: U, ...opts });
+  await api.schedule('quick', { in: 120_000, key: 'mine', userId: U, ...opts });
+  await api.schedule('quick', { in: 120_000, key: 'other', ...opts });
+  assert.equal((await api.get('mine'))?.userId, U);
+  assert.equal((await api.get('other'))?.userId, null);
+  advance(60_000);
+  await settle();
+  assert.deepEqual(ran, ['slow']);
+
+  // As the deletion does, while `slow` runs: memory, then the rows.
+  const dropped = jobs.dropJobs((j) => j.userId === U);
+  assert.equal(dropped.running, true);
+  await database().deleteFrom('timers').where('user_id', '=', U).execute();
+  finish();
+  await settle();
+  advance(120_000);
+  await settle();
+  assert.deepEqual(ran, ['slow', 'other']);
+  assert.deepEqual(await rows(), [], 'the running one was not scheduled again');
+
+  // It failed: everything goes on as it was.
+  await api.schedule('quick', { in: 60_000, key: 'kept', userId: U, ...opts });
+  const back = jobs.dropJobs((j) => j.userId === U);
+  assert.equal(await api.get('kept'), null);
+  await back.restore();
+  advance(60_000);
+  await settle();
+  assert.equal(ran.at(-1), 'kept');
+});
+
+test('a job cancelled while it is being claimed leaves no row behind', async (t) => {
+  const { advance } = setup(t);
+  let runs = 0;
+  const { api } = plugin('claim', { go: async () => void runs++ });
+  await api.schedule('go', { in: 10_000, key: 'k', ...opts });
+  advance(10_000); // it starts: the claim is being written
+  await api.cancel('k');
+  await settle();
+  assert.equal(runs, 0);
+  assert.equal((await database().selectFrom('timers').selectAll().execute()).length, 0);
 });

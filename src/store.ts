@@ -10,7 +10,7 @@ import { isId } from './checks.js';
  * A plugin's store is bot-wide. store.guild(id) narrows it to one guild and store.user(id) to one user;
  * they combine (store.guild(g).user(u)). Use them rather than "guild:<id>:" or "user:<id>:" keys: the
  * guild and user are columns, so a guild's entries are one index range, and everything stored about a
- * user can be found and deleted (deleteUserData) whichever plugin stored it.
+ * user can be found and deleted (data.ts) whichever plugin stored it.
  */
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -96,23 +96,4 @@ export function createStore(namespace: string, guildId = NONE, userId = NONE): S
       return createStore(namespace, guildId, id);
     },
   };
-}
-
-/** How many stored entries are about a user, per plugin. For data requests and before deleting. */
-export async function userDataSummary(userId: string) {
-  const rows = await db()
-    .selectFrom('kv')
-    .select(['namespace', (eb) => eb.fn.countAll<number>().as('n')])
-    .where('user_id', '=', userId)
-    .groupBy('namespace')
-    .orderBy('namespace')
-    .execute();
-  return rows.map((r) => ({ plugin: r.namespace, entries: Number(r.n) }));
-}
-
-/** Delete everything plugins stored about a user (every plugin, every guild). Returns how many entries. */
-export async function deleteUserData(userId: string) {
-  if (!isId(userId)) throw new Error(`"${userId}" isn't a user ID`);
-  const result = await db().deleteFrom('kv').where('user_id', '=', userId).executeTakeFirst();
-  return Number(result.numDeletedRows);
 }

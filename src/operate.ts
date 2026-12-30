@@ -15,6 +15,7 @@ import {
   findPluginFolders,
   protectedIds,
   setStopped,
+  stopAgain,
   stoppedPlugins,
   type PluginFolder,
 } from './repos.js';
@@ -142,7 +143,7 @@ const start: Command = {
     if (failed?.refused && stopped) {
       // It can't run next to what's loaded: left unstopped, the next restart would refuse both sides of the
       // clash. Put it back as it was.
-      await setStopped(path, stopped.by);
+      await stopAgain(path);
       return ctx.reply(
         card('bad', [`Not started: ${name}`, "It clashes with what's running, so it stays stopped.", sentence(failed.reason)]),
       );
