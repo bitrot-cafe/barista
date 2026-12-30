@@ -1,6 +1,7 @@
 import type { PermissionString } from '@fluxerjs/core';
 import { type Db, db } from './db/index.js';
 import type { PluginLoad } from './guard.js';
+import { createLogger } from './logger.js';
 
 /*
  * Guild rules: what the people who run a guild decided for it (community.ts is their commands).
@@ -45,7 +46,18 @@ const inside = <T>(map: Map<string, T>, guildId: string, make: () => T): T => {
   return found;
 };
 
-/** Load both tables. Call once after the database is open; a failure must stop the bot (it would open what guilds closed). */
+/** A rule's stored `grants`. Unreadable: none (the strict reading: the allow lifts nothing), rather than no bot for every guild. */
+function readGrants(text: string, guild: string, target: string): PermissionString[] {
+  try {
+    const grants: unknown = JSON.parse(text);
+    if (Array.isArray(grants) && grants.every((g) => typeof g === 'string')) return grants as PermissionString[];
+  } catch {}
+  // Made here: logger.ts imports this file (through permissions.ts), so it may not be ready when this one loads.
+  createLogger('rules').warn('A guild rule has unreadable grants: it lifts no permissions until it is set again', { guild, target });
+  return [];
+}
+
+/** Load both tables. Call once after the database is open; a table that can't be read must stop the bot (it would open what guilds closed). */
 export async function loadRules() {
   off.clear();
   rules.clear();
@@ -56,7 +68,7 @@ export async function loadRules() {
       target: { type: r.target_type, name: r.target },
       principal: { type: r.principal_type, id: r.principal_id },
       effect: r.effect,
-      grants: JSON.parse(r.grants) as PermissionString[],
+      grants: readGrants(r.grants, r.guild_id, r.target),
     };
     inside(rules, r.guild_id, () => new Map<string, Rule>()).set(keyOf(rule.target, rule.principal), rule);
   }

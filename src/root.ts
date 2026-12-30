@@ -2,7 +2,7 @@ import { EmbedBuilder } from '@fluxerjs/core';
 import { recorder, sourceLabel, who } from './admin-util.js';
 import { clip, code, fitMessage, oneLine, PROMPT_MAX } from './text.js';
 import { approveAndLoad, refusedNote } from './approvals.js';
-import { forgetPlugin, loadLate, STOPPED, timeouts, unloadPlugin } from './loader.js';
+import { forgetPlugin, loadLate, loadWaiting, STOPPED, timeouts, unloadPlugin } from './loader.js';
 import { confirm } from './confirm.js';
 import { chunk, paginate } from './paginate.js';
 import { approve, type DepsInfo, depsState, describeDeps, isApproved } from './deps.js';
@@ -608,6 +608,7 @@ const disable: Command = {
       await prompt.edit({ content: `Disabling \`${path}\`: waiting up to ${timeouts.grace / 1000}s for it to finish…` });
     const { problem, unclean } = await unloadPlugin(path, { force });
     forgetPlugin(path, id);
+    await loadWaiting(ctx.client);
     await prompt.edit({ content: `${stoppedText(path, problem, ctx.prefix, 'Disabled')}${uncleanText(unclean, ctx.prefix)}` });
   },
 };
@@ -684,6 +685,7 @@ const remove: Command = {
         }),
       );
     });
+    await loadWaiting(ctx.client);
     log.notice(`Plugin repo ${name} removed by ${who(ctx)}${force ? ' (--force)' : ''}`);
     await record(ctx, 'repo.remove', name, force ? { force } : undefined);
     // A plugin that didn't stop cleanly may still load files from the deleted folder.

@@ -470,6 +470,16 @@ test('an id change takes the switch and the rules along, merged strictly; memory
   assert.deepEqual(now(), expected);
 });
 
+test('a rule with unreadable grants still loads, lifting nothing; the others are untouched', async () => {
+  await put(rule('allow', 'role:1', 'plugin:quotes', ['KickMembers']), rule('allow', 'role:2', 'plugin:quotes', ['BanMembers']));
+  const grants = () => Object.fromEntries(rules.rulesIn(G).map((r) => [r.principal.id, r.grants]));
+  for (const bad of ['{"half', 'null', '[1]']) {
+    await conn.updateTable('guild_rules').set({ grants: bad }).where('principal_id', '=', '1').execute();
+    await rules.loadRules();
+    assert.deepEqual(grants(), { 1: [], 2: ['BanMembers'] }, bad);
+  }
+});
+
 // --- Events ---
 
 test('which guild an event is from, by payload', () => {

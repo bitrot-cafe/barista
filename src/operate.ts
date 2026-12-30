@@ -1,7 +1,7 @@
 import { EmbedBuilder } from '@fluxerjs/core';
 import { recorder, who } from './admin-util.js';
 import { confirm } from './confirm.js';
-import { loadedBefore, loadLate, STOPPED, timeouts, unloadPlugin } from './loader.js';
+import { loadedBefore, loadLate, loadWaiting, STOPPED, timeouts, unloadPlugin } from './loader.js';
 import { coreSettings } from './core-settings.js';
 import { createLogger } from './logger.js';
 import type { Command, CommandContext } from './plugin.js';
@@ -271,6 +271,7 @@ const stop: Command = {
     if (!force)
       await prompt.edit({ content: `Stopping \`${path}\`: waiting up to ${timeouts.grace / 1000}s for it to finish what it's doing…` });
     const { problem, unclean } = await unloadPlugin(path, { force, stoppedReason: STOPPED });
+    await loadWaiting(ctx.client);
     return prompt.edit({ content: `${stoppedText(path, problem, ctx.prefix)}${uncleanText(unclean, ctx.prefix)}` });
   },
 };

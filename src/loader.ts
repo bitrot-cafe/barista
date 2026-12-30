@@ -538,8 +538,11 @@ export function loadLate(folder: PluginFolder, client: Client): Promise<LateFail
   });
 }
 
-/** Load the enabled plugins that wait for others, if what they require runs now. */
-async function loadWaiting(client: Client) {
+/**
+ * Load the enabled plugins that wait for others, if what they require runs now. After a load (loadLate does it),
+ * and after a stop: of two plugins declaring one id, the other may now be the one meant. Never throws.
+ */
+export async function loadWaiting(client: Client) {
   const ready = () => disabledPlugins.filter((d) => d.waits && d.meta && !resolveRequires(d.meta, providers()).missing.length);
   if (!ready().length) return;
   try {
@@ -634,19 +637,32 @@ export type Unloaded = { loaded: boolean; problem?: string; unclean?: { path: st
  * again until the bot restarts. `stoppedReason`: what list and info show for it (none when it was disabled).
  * The plugins that require it are stopped before all that, the same way (those that don't depend on each
  * other at once), and wait until it's back.
- * Store the stopped/disabled mark first, so a crash during the wait doesn't bring it back.
+ * Store the stopped/disabled mark first, so a crash during the wait doesn't bring it back. Call loadWaiting once
+ * everything being stopped is.
  */
 export function unloadPlugin(path: string, { force = false, stoppedReason }: { force?: boolean; stoppedReason?: string } = {}) {
   return serial(path, async (): Promise<Unloaded> => {
     const p = plugins.find((x) => x.path === path);
     if (!p) return { loaded: false };
-    p.load.leaving = true; // no new plugin starts using it
-    const unclean = await stopUsers(path, force);
-    const result = await doUnload(path, force, (x) =>
+    const { unclean, ...result } = await stopWithUsers(p, force, (x) =>
       stoppedReason ? { path, title: x.meta.title, reason: stoppedReason, meta: x.meta, stopped: true } : null,
     );
     return { ...result, ...(unclean.length ? { unclean } : {}) };
   });
+}
+
+type Entry = (p: LoadedPlugin) => DisabledPlugin | null;
+
+/** Stop `p`, after the plugins that use it. If that throws, `p` can be used (and stopped) again as far as it still runs. */
+async function stopWithUsers(p: LoadedPlugin, force: boolean, entry: Entry) {
+  p.load.leaving = true; // no new plugin starts using it
+  try {
+    const unclean = await stopUsers(p.path, force);
+    return { ...(await doUnload(p.path, force, entry)), unclean };
+  } catch (error) {
+    if (plugins.includes(p)) p.load.leaving = false;
+    throw error;
+  }
 }
 
 /** Stop the plugins that use `path`, and theirs before them. Returns the ones that didn't stop cleanly. */
@@ -654,21 +670,20 @@ async function stopUsers(path: string, force: boolean): Promise<{ path: string; 
   const stops = usersOf(path).map((user) =>
     serial(user.path, async () => {
       if (!plugins.includes(user)) return []; // stopped meanwhile, through another plugin it uses
-      user.load.leaving = true;
-      const unclean = await stopUsers(user.path, force);
-      const { problem } = await doUnload(user.path, force, (x) => waitingEntry(x.path, x.meta));
+      const { problem, unclean } = await stopWithUsers(user, force, (x) => waitingEntry(x.path, x.meta));
       return problem ? [...unclean, { path: user.path, problem }] : unclean;
     }),
   );
+  await Promise.allSettled(stops); // if one throws, the others still finish first
   return (await Promise.all(stops)).flat();
 }
 
 /**
- * Only through unloadPlugin, which sets `leaving` and takes the dependents down first (in one step, no await
+ * Only through stopWithUsers, which sets `leaving` and takes the dependents down first (in one step, no await
  * between): that's what keeps a plugin from coming up on a provider that's going away.
  * `entry`: what the lists show for it from then on, if anything.
  */
-async function doUnload(path: string, force: boolean, entry: (p: LoadedPlugin) => DisabledPlugin | null): Promise<Unloaded> {
+async function doUnload(path: string, force: boolean, entry: Entry): Promise<Unloaded> {
   const i = plugins.findIndex((p) => p.path === path);
   if (i < 0) return { loaded: false };
   const p = plugins[i]!;
@@ -697,7 +712,12 @@ async function doUnload(path: string, force: boolean, entry: (p: LoadedPlugin) =
     problem ??= `its stop hook failed: ${failed instanceof Error ? failed.message : String(failed)}`;
   }
   closeLoad(load, 'the plugin was stopped');
-  detachJobs(p.meta.id, load);
+  try {
+    detachJobs(p.meta.id, load);
+  } catch (error) {
+    plog.error("Couldn't take its jobs off", error); // it's closed by now, so the stop goes on
+    problem ??= `its jobs couldn't be taken off: ${error instanceof Error ? error.message : String(error)}`;
+  }
   plugins.splice(plugins.indexOf(p), 1);
   const shown = entry(p);
   if (shown) setDisabled(shown);

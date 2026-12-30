@@ -335,6 +335,58 @@ test('the provider is matched by its declared id and kept: renaming it is harmle
   assert.match((await load('local/p-user'))!.reason, /both declare it/);
 });
 
+test('two running plugins declare the id: a dependent waits, and comes up by itself once one is stopped or disabled', async () => {
+  await write('twin-fork-a', { id: 'twin-bank', command: 'twa', body: `exports: { who: () => 'a' },` });
+  await write('twin-fork-b', { id: 'twin-bank', command: 'twb', body: `exports: { who: () => 'b' },` });
+  await write('twin-user', { requires: { 'twin-bank': '1' } });
+  await repos.setPluginId('local/twin-fork-a', 'twin-one', 'test');
+  await repos.setPluginId('local/twin-fork-b', 'twin-two', 'test');
+  await enable('local/twin-fork-a', 'local/twin-fork-b', 'local/twin-user');
+  await loadPlugins();
+  await startPlugins(client);
+  assert.match(reason('local/twin-user')!, /both declare it/);
+  await run('admin', ['stop'], { plugin: 'local/twin-fork-a' });
+  assert.deepEqual(running(), ['twin-fork-b', 'twin-user']);
+  assert.equal(await g.bots['twin-user'].plugin('twin-bank').who(), 'b');
+  // Again with disable. (The first is back, then the user is loaded anew.)
+  await run('admin', ['start'], { plugin: 'local/twin-fork-a' });
+  await unloadPlugin('local/twin-user');
+  assert.match((await load('local/twin-user'))!.reason, /both declare it/);
+  await run('root', ['disable'], { plugin: 'local/twin-fork-b' });
+  assert.deepEqual(running(), ['twin-fork-a', 'twin-user']);
+  assert.equal(await g.bots['twin-user'].plugin('twin-bank').who(), 'a');
+});
+
+test('a stop that throws: the provider can still be used and stopped, and the other dependents finish first', async () => {
+  await write('t-bank', { body: `exports: { x: () => 1 },` });
+  await write('t-bad', { requires: { 't-bank': '1' } });
+  await write('t-slow', { requires: { 't-bank': '1' }, body: 'stop: () => new Promise((r) => setTimeout(r, 30)),' });
+  await up('local/t-bank', 'local/t-bad', 'local/t-slow');
+  const bad = plugins.find((p) => p.path === 'local/t-bad')!;
+  const { stop } = bad;
+  Object.defineProperty(bad, 'stop', {
+    configurable: true,
+    get: () => {
+      throw new Error('boom');
+    },
+  });
+  await assert.rejects(unloadPlugin('local/t-bank'), /boom/);
+  assert.deepEqual(running(), ['t-bad', 't-bank']);
+  assert.equal(await load('local/t-slow'), null, 'it can be used again');
+  Object.defineProperty(bad, 'stop', { value: stop });
+  assert.deepEqual(await unloadPlugin('local/t-bank'), { loaded: true });
+  assert.deepEqual(running(), []);
+});
+
+test('bytes go across between plugins; an object holding a function doesn’t', async () => {
+  await write('y-bank', { body: `exports: { bytes: () => Buffer.alloc(1000, 7), bad: () => ({ fn: () => 1 }) },` });
+  await write('y-user', { requires: { 'y-bank': '1' } });
+  await up('local/y-bank', 'local/y-user');
+  const api = g.bots['y-user'].plugin('y-bank');
+  assert.equal((await api.bytes()).length, 1000);
+  await assert.rejects(api.bad(), /returned a function/);
+});
+
 test('leftover code: calls are refused once either side is over', async () => {
   await write('l-bank', { body: `exports: { x: () => 1 },` });
   await write('l-user', { requires: { 'l-bank': '1' } });

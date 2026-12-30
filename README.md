@@ -488,6 +488,8 @@ export default plugin;
   to 30 s before `bot.signal` ("out of time") aborts. Stay safe when interrupted anyway. Your client
   listeners are taken off before `stop` runs, so a command of yours still waiting for a reaction or reply
   won't get one: cancel such waits in `stop`, or the stop runs out of time and needs a restart.
+- **An async client listener must return its promise:** `client.on(event, (m) => onMessage(m))`, not
+  `(m) => void onMessage(m)` or a call whose promise is dropped. Otherwise a stop can't wait for it.
 - **Don't import runtime values from `@fluxerjs/core` or the bot.** Use `bot.fluxer.*` and `bot.*`.
   `import type` is fine. Don't read `process.env`: declare a setting.
 - **Files:** never write into your plugin's folder (repo clones are reset on every start, and `builtin/` is

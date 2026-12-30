@@ -1,7 +1,7 @@
 import { recorder, who } from './admin-util.js';
 import { isName } from './checks.js';
 import { confirm } from './confirm.js';
-import { declareSettings, loadLate, unloadPlugin } from './loader.js';
+import { declareSettings, loadLate, loadWaiting, unloadPlugin } from './loader.js';
 import { createLogger } from './logger.js';
 import { stoppedText } from './operate.js';
 import type { Command, CommandContext } from './plugin.js';
@@ -196,6 +196,7 @@ export const idCommand: Command = {
       // Not running (stopped, or waiting): its settings, under the new id, stay editable.
       await declareSettings(moved.meta, path);
     }
+    if (loaded) await loadWaiting(ctx.client); // also when it didn't come back itself
     return second.prompt.edit({ content: `${code(path)} now runs under ${code(to)}.${note}${othersNote}` });
   },
 };

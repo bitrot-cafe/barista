@@ -110,6 +110,7 @@ export function dependentsOf(path: string): LoadedPlugin[] {
 /** The running plugins in stop order: a plugin is in a later layer than everything that uses it. */
 export function stopLayers(): LoadedPlugin[][] {
   const level = new Map<string, number>();
+  // Ends because running plugins never form a circle (one never loads). A stop's cascade (loader.ts) relies on it too.
   const levelOf = (p: LoadedPlugin): number => {
     const known = level.get(p.path);
     if (known !== undefined) return known;
@@ -222,8 +223,10 @@ export function brokenByUpdate(
 
 type Exports = Record<string, (...args: unknown[]) => Promise<unknown>>;
 
+/** Bytes (a Buffer) are let through unread: listing them would copy each one. */
 const holdsFunction = (value: unknown) =>
-  typeof value === 'function' || (typeof value === 'object' && value !== null && Object.values(value).some((v) => typeof v === 'function'));
+  typeof value === 'function' ||
+  (typeof value === 'object' && value !== null && !ArrayBuffer.isView(value) && Object.values(value).some((v) => typeof v === 'function'));
 
 /** What's wrong with a plugin's `exports`, or null. */
 export function badExports(exported: unknown): string | null {

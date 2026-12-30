@@ -260,8 +260,14 @@ test('a stop that begins while a run is being claimed: the run doesn’t start, 
   advance(60_000); // the claim's write is under way
   beginStop(load, 'the plugin was stopped');
   await settle();
+  const read = () => database().selectFrom('timers').selectAll().where('key', '=', 'job:race:a').executeTakeFirstOrThrow();
+  let row = await read();
+  // The claim, then its undo: two writes, which a slow database may need longer for than settle gives.
+  for (let i = 0; i < 50 && row.running_at !== null; i++) {
+    await settle();
+    row = await read();
+  }
   assert.deepEqual(seen, []);
-  const row = await database().selectFrom('timers').selectAll().where('key', '=', 'job:race:a').executeTakeFirstOrThrow();
   assert.equal(row.running_at, null);
   assert.equal(row.attempts, 0);
   assert.equal(jobs.jobsOf('race')[0]?.state, 'idle');
