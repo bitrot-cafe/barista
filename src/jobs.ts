@@ -5,6 +5,7 @@ import { isId } from './checks.js';
 import { coreSettings } from './core-settings.js';
 import { db } from './db/index.js';
 import { type PluginLoad, runAs, runSignal } from './guard.js';
+import { hasLeft } from './guilds.js';
 import { createLogger, type Logger } from './logger.js';
 import type { Job, JobHandler, JobInfo, JobOptions } from './plugin.js';
 import type { Json } from './store.js';
@@ -21,6 +22,8 @@ import { timeZoneName } from './settings.js';
  * load (a soft stop waits for it), and afterwards a one-shot is deleted and a repeating job moves to its next
  * slot in the future (never replaying what it missed). A row still claimed at startup was cut off: its
  * ifInterrupted says whether it runs again, and after MAX_INTERRUPTED it's given up (kept, shown, not run).
+ * One whose next run can't be worked out (a cron or time zone that no longer parses) is broken: kept and shown, but not
+ * run until it's scheduled again, or reads back at a later start.
  */
 
 const log = createLogger('jobs');
@@ -53,7 +56,7 @@ type Entry = {
   options: Stored;
   payload: Json;
   attempts: number;
-  state: 'idle' | 'queued' | 'running' | 'gaveUp';
+  state: 'idle' | 'queued' | 'running' | 'gaveUp' | 'broken';
   runningSince?: number;
   queuedAt?: number;
 };
@@ -101,11 +104,12 @@ const cronOf = (expression: string, timezone: string) => new Cron(expression, { 
 /** The zone a job's cron is read in: its own, else its guild's setting, else the bot-wide one. */
 const zoneOf = (e: Pick<Entry, 'options' | 'guildId'>) => e.options.timezone ?? coreSettings.timezone(e.guildId || null);
 
-/** A repeating job's next slot strictly after `now` (missed ones aren't replayed). Null: no more (a cron that ended). */
+/** A repeating job's next slot strictly after `now` (missed ones aren't replayed). Null: no more (a cron that ended). Throws if it can't be read. */
 function nextSlot(e: Pick<Entry, 'repeat' | 'due' | 'options' | 'guildId'>, now: number): number | null {
   if (!e.repeat) return null;
   if ('every' in e.repeat) {
     const { every } = e.repeat;
+    if (!(Number.isFinite(every) && every > 0)) throw new Error(`"${every}" isn't an interval`);
     const behind = Math.max(0, now - e.due);
     return e.due + (Math.floor(behind / every) + 1) * every;
   }
@@ -170,6 +174,12 @@ export async function loadJobs(now = Date.now()) {
       state: 'idle',
     };
     entries.set(e.rowKey, e);
+    try {
+      nextSlot(e, now);
+    } catch (error) {
+      breakJob(e, error);
+      continue;
+    }
     if (row.running_at === null) continue;
     // Cut off by a crash or a kill.
     if (options.ifInterrupted === 'skip') {
@@ -185,9 +195,24 @@ export async function loadJobs(now = Date.now()) {
   }
 }
 
-/** After a run or a skip: a one-shot is deleted (false), a repeating job moves to its next slot (true). */
+/** When it runs next can't be worked out: it stays, unscheduled. */
+function breakJob(e: Entry, error: unknown) {
+  e.state = 'broken';
+  log.error(
+    `Can't schedule job ${e.key} of ${e.owner} (${repeatText(e.repeat)}): it's kept, but won't run until it's scheduled again`,
+    error,
+  );
+}
+
+/** After a run or a skip: a one-shot is deleted (false), a repeating job moves to its next slot, or is broken (true: store it). */
 async function advance(e: Entry, now: number) {
-  const next = nextSlot(e, now);
+  let next: number | null;
+  try {
+    next = nextSlot(e, now);
+  } catch (error) {
+    breakJob(e, error);
+    return true;
+  }
   if (next === null) {
     entries.delete(e.rowKey);
     await remove(e.rowKey).catch((error) => log.warn(`Couldn't delete job ${e.key} of ${e.owner}`, { error: String(error) }));
@@ -281,8 +306,8 @@ const once = (owner: Owner, kind: string, warn: () => void) => {
 const runnable = (owner: Owner | undefined): owner is Owner =>
   !!owner && started && owner.ready && !owner.load.stopping && !owner.load.signal.aborted && owners.get(owner.id) === owner;
 
-/** Its guild has the plugin off: it waits, as if the plugin were stopped there (on again: rearmJobs). */
-const held = (owner: Owner, e: Entry) => offIn(owner.load, e.guildId);
+/** Its guild has the plugin off, or the bot left it: it waits, as if the plugin were stopped there (on or back again: rearmJobs). */
+const held = (owner: Owner, e: Entry) => hasLeft(e.guildId) || offIn(owner.load, e.guildId);
 
 /** One timer, for the soonest job that could run now. */
 function arm() {
@@ -301,7 +326,7 @@ function arm() {
   timer.unref();
 }
 
-/** A plugin was switched on in a guild: what waited there may run. */
+/** A plugin was switched on in a guild, or the bot is back in one: what waited there may run. */
 export const rearmJobs = () => arm();
 
 /** Queue what's due, start what each plugin has room for. */
@@ -594,7 +619,7 @@ function infoOf(e: Entry): JobInfo {
  * Take every matching job out of memory, at once: none starts from here on. The caller deletes their rows, or calls
  * `restore` if that fails. `running`: some were; they finish, and aren't scheduled again.
  */
-export function dropJobs(match: (job: { owner: string; userId: string }) => boolean) {
+export function dropJobs(match: (job: { owner: string; userId: string; guildId: string }) => boolean) {
   const dropped = [...entries.values()].filter(match);
   for (const e of dropped) {
     entries.delete(e.rowKey);
@@ -625,7 +650,7 @@ export function dropJobs(match: (job: { owner: string; userId: string }) => bool
 
 // --- !admin jobs ---
 
-/** Per plugin id (loaded or not): stored, waiting, running, skipped and given up, without a handler, the next one. */
+/** Per plugin id (loaded or not): stored, waiting, running, skipped, given up and broken, without a handler, the next one. */
 export function jobsSummary() {
   const byOwner = new Map<string, Entry[]>();
   for (const e of entries.values()) byOwner.set(e.owner, [...(byOwner.get(e.owner) ?? []), e]);
@@ -634,7 +659,7 @@ export function jobsSummary() {
     .map(([id, list]) => {
       const owner = owners.get(id);
       const s = statsOf(id);
-      const pending = list.filter((e) => e.state !== 'gaveUp').sort((a, b) => a.due - b.due);
+      const pending = list.filter((e) => e.state !== 'gaveUp' && e.state !== 'broken').sort((a, b) => a.due - b.due);
       return {
         id,
         loaded: !!owner,
@@ -643,6 +668,7 @@ export function jobsSummary() {
         running: list.filter((e) => e.state === 'running').length,
         skipped: s.skipped,
         gaveUp: list.filter((e) => e.state === 'gaveUp').length,
+        broken: list.filter((e) => e.state === 'broken').length,
         noHandler: owner ? list.filter((e) => !owner.handlers[e.name]).length : 0,
         next: pending[0] ? { key: pending[0].key, at: pending[0].due } : null,
       };
@@ -665,6 +691,7 @@ export function jobsOf(id: string) {
       runningSince: e.runningSince,
       noHandler: owner ? !owner.handlers[e.name] : false,
       held: !!owner && held(owner, e),
+      left: hasLeft(e.guildId),
     }));
 }
 

@@ -14,12 +14,18 @@ let stopping = false;
 /** Run `fn` during shutdown, in registration order. */
 export const onShutdown = (fn: () => unknown) => void hooks.push(fn);
 
-/** Clean up and exit. Capped at 5 seconds so a hung disconnect can't block it. */
+/**
+ * The longest a shutdown takes. Plugins get up to 4 s of it (loader.ts), the gateway and the database the rest. Under the 10 s
+ * a container gets by default before it's killed (deploy/compose.yaml: 15).
+ */
+export const SHUTDOWN_CAP_MS = 9_000;
+
+/** Clean up and exit. Capped, so a hung disconnect can't block it. */
 export async function shutdown(why: string, code = 0) {
   if (stopping) return;
   stopping = true;
   log.info(`Shutting down: ${why}`);
-  setTimeout(() => process.exit(code), 5000).unref();
+  setTimeout(() => process.exit(code), SHUTDOWN_CAP_MS).unref();
   for (const fn of hooks) {
     try {
       await fn();

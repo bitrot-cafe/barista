@@ -1,7 +1,21 @@
 import { recorder, who } from './admin-util.js';
 import { card, type Line, sentence } from './card.js';
 import { confirm } from './confirm.js';
-import { DELETED_USER, deletePluginData, deleteUserData, holdsAnything, isUserId, type UserData, userData } from './data.js';
+import { isId } from './checks.js';
+import {
+  DELETED_USER,
+  deleteGuildData,
+  deletePluginData,
+  deleteUserData,
+  type GuildData,
+  guildData,
+  holdsAnything,
+  isUserId,
+  pluginExtras,
+  type UserData,
+  userData,
+} from './data.js';
+import { leftGuilds } from './guilds.js';
 import { createLogger } from './logger.js';
 import type { Command, CommandContext } from './plugin.js';
 import { configExists } from './plugin-config.js';
@@ -12,9 +26,9 @@ import { dataUnder, enabledPaths, findPluginFolders, pluginIds } from './repos.j
 import { listedRoles } from './roles.js';
 import { countsFor } from './rules.js';
 import { configFileName } from './settings.js';
-import { code } from './text.js';
+import { code, plain } from './text.js';
 
-/* `!root data`: what the bot stores about a user or under a plugin's id, and deleting it (data.ts). */
+/* `!root data`: what the bot stores about a user, under a plugin's id or for a server, and deleting it (data.ts). */
 
 const log = createLogger('root');
 const record = recorder('root');
@@ -146,7 +160,8 @@ const plugin: Command = {
     const file = await configExists(id);
     const data = await dataUnder(id, false);
     const { off, rules } = countsFor(id);
-    const some = data.settings + data.entries + data.jobs + off + rules > 0;
+    const { approvals, cooldowns } = await pluginExtras(id);
+    const some = data.settings + data.entries + data.jobs + off + rules + approvals + cooldowns > 0;
     const kept = [
       file && `\`${configFileName(id)}\` stays: it can hold secrets. Delete it yourself.`,
       data.protected && `${code(id)} stays protected (\`${ctx.prefix}root plugins unprotect ${id}\`).`,
@@ -156,6 +171,8 @@ const plugin: Command = {
       data.settings + data.entries + data.jobs > 0 && sentence(describeData(data)),
       off > 0 && `${n(off, 'server')} switched it off.`,
       rules > 0 && `${n(rules, 'server rule')} on it.`,
+      cooldowns > 0 && `${n(cooldowns, 'stored cooldown')} of its commands.`,
+      approvals > 0 && 'The approval of its dependencies: enabling it asks again.',
     ];
     if (ctx.options.delete !== true)
       return ctx.reply(
@@ -189,8 +206,105 @@ const plugin: Command = {
     return prompt.edit(
       card('ok', [
         `Deleted the data of ${code(id)}`,
-        `${n(gone.entries, 'entry', 'entries')}, ${n(gone.settings, 'setting')}, ${n(gone.jobs, 'job')}, ${n(gone.rules, 'server rule')}.`,
+        `${n(gone.entries, 'entry', 'entries')}, ${n(gone.settings, 'setting')}, ${n(gone.jobs, 'job')}, ${n(gone.rules, 'server rule')}${gone.cooldowns ? `, ${n(gone.cooldowns, 'cooldown')}` : ''}${gone.approvals ? ', the approval of its dependencies' : ''}.`,
         ...kept,
+      ]),
+    );
+  },
+};
+
+/** What's stored for a server, a line per kind. */
+const describeGuild = (d: GuildData): Line[] => [
+  d.settings > 0 && n(d.settings, 'setting'),
+  d.entries.length > 0 && `Plugin data${d.users ? ` (about ${n(d.users, 'user')})` : ''}: ${each(d.entries, 'entry', 'entries')}`,
+  d.jobs.length > 0 && `Scheduled jobs: ${each(d.jobs, 'job')}`,
+  d.cooldowns > 0 && n(d.cooldowns, 'stored cooldown'),
+  d.rules > 0 && n(d.rules, 'server rule'),
+  d.off > 0 && `${n(d.off, 'plugin')} switched off`,
+];
+
+const leftAgo = (at: string) => `<t:${Math.floor(Date.parse(at) / 1000)}:R>`;
+/** The bot is in it, or isn't known to have left. */
+const isIn = (id: string, d: GuildData, ctx: CommandContext) => ctx.client.guilds?.has(id) || (!!d.guild && d.guild.left_at === '');
+
+const LISTED = 25;
+const guild: Command = {
+  name: 'guild',
+  aliases: ['server'],
+  description:
+    "What's stored for a server, as counts; --delete deletes it, after ✅, once the bot has left. Without an ID: the servers it left.",
+  options: [
+    { name: 'id', type: 'string', required: false, description: "The server's ID" },
+    { name: 'delete', type: 'bool', required: false, description: 'Delete it' },
+  ],
+  run: async (ctx) => {
+    const id = (ctx.options.id as string | undefined)?.trim();
+    if (!id) {
+      const left = await leftGuilds();
+      if (!left.length) return ctx.reply(card('plain', 'The bot has not left any server it still knows of.'));
+      return ctx.reply(
+        card('plain', [
+          `Servers the bot left (${left.length})`,
+          '',
+          ...left.slice(0, LISTED).map((g) => `${code(g.guild_id)} · ${plain(g.name || '?', 100)} · left ${leftAgo(g.left_at)}`),
+          left.length > LISTED && `and ${left.length - LISTED} more`,
+          '',
+          `\`${ctx.prefix}root data guild <id>\` shows what's stored for one.`,
+        ]),
+      );
+    }
+    if (!isId(id))
+      return ctx.reply(card('bad', [`${code(id, 100)} isn't a server's ID`, `\`${ctx.prefix}root data guild\` lists the ones it left.`]));
+    const data = await guildData(id);
+    const name = data.guild?.name ? `**${plain(data.guild.name, 100)}** (${code(id)})` : code(id);
+    const kept =
+      data.audit > 0 && `${n(data.audit, 'audit log entry', 'audit log entries')} from there ${data.audit === 1 ? 'stays' : 'stay'}.`;
+    const lines = describeGuild(data);
+    if (!data.guild && !lines.some(Boolean)) return ctx.reply(card('plain', [`Nothing is stored for ${name}`, kept]));
+    const about = [
+      ...(lines.some(Boolean) ? lines : ['Only that the bot was there.']),
+      data.guild?.left_at && `The bot left it ${leftAgo(data.guild.left_at)}. Its scheduled jobs wait.`,
+      kept,
+    ];
+    const present = isIn(id, data, ctx);
+    if (ctx.options.delete !== true)
+      return ctx.reply(
+        card('plain', [
+          `Stored for ${name}`,
+          '',
+          ...about,
+          '',
+          present
+            ? "The bot is in this server: what's stored can be deleted once it has left."
+            : `\`${ctx.prefix}root data guild ${id} --delete\` deletes it.`,
+        ]),
+      );
+    const refusal = (what: string) =>
+      card('bad', [what, "The bot is in this server, and what's stored is in use. Remove the bot from it first."]);
+    if (present) return ctx.reply(refusal(`Can't delete what's stored for ${name}`));
+    const { ok, no, prompt } = await confirm(
+      ctx,
+      card('ask', [`Delete everything stored for ${name}?`, '', ...about, '', "**This can't be undone.**"]),
+    );
+    if (!ok) return prompt.edit(no('Nothing was deleted.'));
+    // It may have come back while the prompt waited.
+    if (isIn(id, await guildData(id), ctx)) return prompt.edit(refusal(`Not deleted: what's stored for ${name}`));
+    let gone: Awaited<ReturnType<typeof deleteGuildData>>;
+    try {
+      gone = await deleteGuildData(id);
+    } catch (error) {
+      log.error(`Couldn't delete the data of server ${id}`, error);
+      return prompt.edit(card('bad', ["Couldn't delete it", 'Nothing was deleted. The log says why.']));
+    }
+    const { running, ...counts } = gone;
+    await record(ctx, 'data.guild.delete', id, counts);
+    log.notice(`Data of server ${id} deleted by ${who(ctx)}`, counts);
+    return prompt.edit(
+      card('ok', [
+        `Deleted what was stored for ${name}`,
+        `${n(gone.entries, 'entry', 'entries')}, ${n(gone.settings, 'setting')}, ${n(gone.jobs, 'job')}, ${n(gone.rules, 'server rule')}.`,
+        running && '⚠️ One of its jobs was running: it finishes, and may store something. Check again in a minute.',
+        kept,
       ]),
     );
   },
@@ -198,6 +312,6 @@ const plugin: Command = {
 
 export const dataGroup: Command = {
   name: 'data',
-  description: 'See and delete what the bot stores about a user, or what a plugin left behind.',
-  subcommands: [user, plugin],
+  description: 'See and delete what the bot stores about a user, or what a plugin or a server left behind.',
+  subcommands: [user, plugin, guild],
 };

@@ -14,11 +14,13 @@ process.env.BARISTA_CONFIG_DIR = join(dir, 'config');
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const { migrations } = await import('../src/db/migrations/index.js');
 const { BY_COLUMNS, DATA_TABLES } = await import('../src/db/schema.js');
-const { deletePluginData, deleteUserData, userData } = await import('../src/data.js');
+const { deleteGuildData, deletePluginData, deleteUserData, guildData, userData } = await import('../src/data.js');
 const { dataGroup } = await import('../src/data-command.js');
 const { audit, recentAudit } = await import('../src/audit.js');
 const { createStore } = await import('../src/store.js');
 const { loadRules, rulesIn, setRule, switchedOff, switchPlugin } = await import('../src/rules.js');
+const { hasLeft, loadGuilds, syncGuilds } = await import('../src/guilds.js');
+const { approve } = await import('../src/deps.js');
 const { loadSettings, storedValue } = await import('../src/settings.js');
 const { enablePlugin, findPlugin, setProtected, setStopped, stopAgain, stoppedPlugins } = await import('../src/repos.js');
 const { setRoles } = await import('../src/roles.js');
@@ -193,6 +195,43 @@ test('what mentions a user is reported and kept; a short number is no user', asy
   await assert.rejects(deleteUserData('1'), /isn't a user ID/);
 });
 
+test('an ID inside a longer one is not that user: neither counted nor rewritten', async () => {
+  const longer = [`${ALICE}7`, `7${ALICE}`, `7${ALICE}7`];
+  for (const id of longer) {
+    await audit('mod', { action: 'ban', actor: { id: ROOT, username: 'root' }, target: id, details: { user: `<@${id}>`, n: 1 } });
+    await createStore('raffle').set(`p:${id}`, [id]);
+    await db
+      .insertInto('timers')
+      .values({ key: `job:raffle:${id}`, kind: 'job', owner: 'raffle', guild_id: '', due_at: at, payload: JSON.stringify([id]) })
+      .execute();
+    await db
+      .insertInto('settings')
+      .values({ guild_id: '', scope: 'tickets', key: `k${id}`, value: JSON.stringify(id), updated_at: at, updated_by: null })
+      .execute();
+  }
+  await mkdir(join(dir, 'config'), { recursive: true });
+  await writeFile(join(dir, 'config', 'tickets.yaml'), `staff: "${longer[0]}"\n`);
+  const none = await userData(ALICE);
+  assert.equal(none.auditAbout, 0);
+  assert.deepEqual(none.mentions, { settings: [], entries: [], jobs: [], files: [] });
+
+  // Beside a longer one, in the same text.
+  await audit('mod', {
+    action: 'warn',
+    actor: { id: ROOT, username: 'root' },
+    target: `${ALICE},${longer[0]}`,
+    details: { a: longer[1], b: ALICE },
+  });
+  assert.equal((await userData(ALICE)).auditAbout, 1);
+  const others = async () => await db.selectFrom('audit_log').selectAll().where('action', '=', 'ban').orderBy('target').execute();
+  const before = await others();
+  await deleteUserData(ALICE);
+  assert.deepEqual(await others(), before);
+  const mixed = await db.selectFrom('audit_log').selectAll().where('action', '=', 'warn').executeTakeFirstOrThrow();
+  assert.equal(mixed.target, `deleted user,${longer[0]}`);
+  assert.deepEqual(JSON.parse(mixed.details), { a: longer[1], b: 'deleted user' });
+});
+
 test('a failed deletion changes nothing, in the database or in memory', async () => {
   await fill(ALICE, 'a');
   const before = await dump();
@@ -207,8 +246,8 @@ test('a failed deletion changes nothing, in the database or in memory', async ()
 });
 
 /** Run `!root data <name>`; the prompt is answered with `answer`. */
-async function run(name: string, options: Record<string, unknown>, { answer = '✅', user = ROOT } = {}) {
-  const client = new EventEmitter() as unknown as Client;
+async function run(name: string, options: Record<string, unknown>, { answer = '✅', user = ROOT, guilds = [] as string[] } = {}) {
+  const client = Object.assign(new EventEmitter(), { guilds: new Map(guilds.map((g) => [g, {}])) }) as unknown as Client;
   const replies: string[] = [];
   const ctx = {
     user: { id: user, username: 'boss' },
@@ -302,4 +341,99 @@ test('!root data plugin: refused while it is enabled, stopped included; then onl
   assert.match((await run('plugin', { id: 'shop' }))[0]!, /^Nothing is stored under `shop`/);
   assert.match((await run('plugin', { id: 'core', delete: true }))[0]!, /the bot's own/);
   assert.equal((await deletePluginData('never')).entries, 0);
+});
+
+test('!root data plugin: its cooldowns and dependency approval go too, by the paths it was used at; others’ stay', async () => {
+  await approve('local/shop', 'h', 'x (1)'); // on disk
+  await approve('gh-x-y/shop', 'h', 'x (1)'); // gone, its folder had the id's name
+  await approve('local/renamed', 'h', 'x (1)'); // gone, root gave it the id
+  await approve('gh-x-y/shop2', 'h', 'x (1)');
+  await approve('local/elsewhere', 'h', 'x (1)');
+  await db.insertInto('plugin_ids').values({ path: 'local/renamed', id: 'shop', set_at: at, set_by: null }).execute();
+  await db.insertInto('plugin_ids').values({ path: 'old/shop', id: 'other', set_at: at, set_by: null }).execute();
+  await approve('old/shop', 'h', 'x (1)'); // has another id now
+  for (const [i, owner] of ['local/shop', 'gh-x-y/shop2', 'core'].entries())
+    await db
+      .insertInto('timers')
+      .values({ key: `cooldown:b:${i}`, kind: 'cooldown', owner, guild_id: '', due_at: at, payload: '{}' })
+      .execute();
+  const [shown] = await run('plugin', { id: 'shop' });
+  assert.match(shown!, /^Stored under `shop`\n\n1 stored cooldown of its commands\.\nThe approval of its dependencies/);
+  assert.match(
+    (await run('plugin', { id: 'shop', delete: true })).at(-1)!,
+    /0 server rules, 1 cooldown, the approval of its dependencies\./,
+  );
+  const left = await db.selectFrom('plugin_approvals').select('path').orderBy('path').execute();
+  assert.deepEqual(left.map((r) => r.path).sort(), ['gh-x-y/shop2', 'local/elsewhere', 'old/shop']);
+  assert.equal((await db.selectFrom('timers').select('owner').execute()).length, 2);
+});
+
+test('!root data guild: the ones it left; deleted once it has left, from the database and memory; audit entries stay', async () => {
+  const OTHER = '200000000000000002';
+  const HERE = '200000000000000003';
+  for (const g of [GUILD, OTHER]) {
+    await createStore('games').guild(g).set('top', 1);
+    await createStore('games').guild(g).user(BOB).set('xp', 1);
+    await db
+      .insertInto('settings')
+      .values({ guild_id: g, scope: 'core', key: 'prefix', value: '"?"', updated_at: at, updated_by: null })
+      .execute();
+    await setRule(
+      g,
+      { target: { type: 'command', name: 'x' }, principal: { type: 'everyone', id: '' }, effect: 'deny', grants: [] },
+      'x (1)',
+    );
+    await switchPlugin(g, 'shop', false, 'x (1)');
+    for (const kind of ['job', 'cooldown'])
+      await db
+        .insertInto('timers')
+        .values({ key: `${kind}:games:${g}`, kind, owner: 'games', guild_id: g, due_at: at, payload: '{}' })
+        .execute();
+    await audit('community', { action: 'x', guildId: g });
+  }
+  await createStore('games').set('bot-wide', 1);
+  await loadSettings();
+  await syncGuilds([{ id: GUILD, name: 'Old `place`' }, { id: OTHER, name: 'Other' }, { id: HERE }]);
+  assert.match((await run('guild', {}))[0]!, /has not left any/);
+  assert.match((await run('guild', { id: GUILD }))[0]!, /can be deleted once it has left/);
+  assert.match((await run('guild', { id: GUILD, delete: true }))[0]!, /^Can't delete .*\nThe bot is in this server/);
+
+  await syncGuilds([{ id: OTHER }, { id: HERE }]);
+  assert.match((await run('guild', {}))[0]!, new RegExp(`^Servers the bot left \\(1\\)\n\n\`${GUILD}\``));
+  const [shown] = await run('guild', { id: GUILD });
+  assert.match(
+    shown!,
+    /1 setting\nPlugin data \(about 1 user\): `games`: 2 entries\nScheduled jobs: `games`: 1 job\n1 stored cooldown\n1 server rule\n1 plugin switched off/,
+  );
+  assert.match(shown!, /1 audit log entry from there stays/);
+  // Marked as left, but the gateway says it's there.
+  assert.match((await run('guild', { id: GUILD, delete: true }, { guilds: [GUILD] }))[0]!, /^Can't delete/);
+  assert.match((await run('guild', { id: GUILD, delete: true }, { answer: '❌' })).at(-1)!, /Nothing was deleted/);
+  assert.equal((await guildData(GUILD)).settings, 1);
+
+  const others = await naming(OTHER);
+  assert.match(
+    (await run('guild', { id: GUILD, delete: true })).at(-1)!,
+    /^Deleted what was stored .*\n2 entries, 1 setting, 1 job, 2 server rules\./,
+  );
+  assert.deepEqual(await naming(OTHER), others);
+  assert.ok((await naming(GUILD)).every((r) => r.startsWith('audit_log')));
+  assert.equal(await createStore('games').get('bot-wide'), 1);
+  assert.equal(storedValue('core', 'prefix', GUILD), undefined);
+  assert.equal(storedValue('core', 'prefix', OTHER), '?');
+  assert.deepEqual([rulesIn(GUILD).length, switchedOff(GUILD).size, rulesIn(OTHER).length, switchedOff(OTHER).size], [0, 0, 1, 1]);
+  assert.match((await run('guild', { id: GUILD }))[0]!, /^Nothing is stored for/);
+  for (const bad of ['x', '<#1>']) assert.match((await run('guild', { id: bad }))[0]!, /isn't a server's ID/);
+  await assert.rejects(deleteGuildData(''), /isn't a server ID/);
+});
+
+test('which guilds the bot left is known from the start, and before the database is written', async () => {
+  await syncGuilds([{ id: '1' }, { id: '2' }]);
+  const syncing = syncGuilds([{ id: '1' }]);
+  assert.deepEqual([hasLeft('1'), hasLeft('2'), hasLeft('3')], [false, true, false], 'at once');
+  await syncing;
+  await syncGuilds([]);
+  assert.deepEqual([hasLeft('1'), hasLeft('2')], [false, true], 'an empty list says nothing');
+  await loadGuilds();
+  assert.deepEqual([hasLeft('1'), hasLeft('2')], [false, true]);
 });

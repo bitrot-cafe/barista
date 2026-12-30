@@ -201,6 +201,7 @@ test('package.json metadata: the barista block, npm fields, and what makes it a 
       requires: undefined,
       allowScripts: ['sharp', '@img/sharp-linux-x64'],
       hasDependencies: true,
+      dependencies: ['sharp'],
     },
   });
   // Defaults: title is the id, version 0.0.0.

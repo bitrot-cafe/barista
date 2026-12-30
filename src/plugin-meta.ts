@@ -50,6 +50,8 @@ export type PluginMeta = {
   allowScripts?: string[];
   /** It has (non-dev) dependencies to install. */
   hasDependencies: boolean;
+  /** Their names, optional ones too. */
+  dependencies?: string[];
 };
 
 /** Names a plugin id can't take: the core's settings scopes and the plugin sources. */
@@ -57,6 +59,39 @@ export const RESERVED_IDS = new Set(['core', 'admin', 'root', 'community', 'loca
 const SETTING_TYPES = new Set(['string', 'number', 'boolean', 'id', 'url', 'timezone']);
 /** An npm package name, optionally scoped. */
 export const PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+
+/** npm's test for a tarball's name; anything else after `file:` is a folder. */
+export const TARBALL = /\.(tgz|tar\.gz|tar)$/i;
+/** Hosts whose https URLs npm may read as a git repo. */
+const GIT_HOST = /^https:\/\/([^/]*@)?(www\.)?(github\.com|gitlab\.com|bitbucket\.org|gist\.github\.com|git\.sr\.ht)[:/]/i;
+
+/**
+ * Whether npm gets a dependency asked for like this without running anything of it: a version range or a tag, another
+ * package's (`npm:`), or a tarball. Not git (`github:a/b`, `a/b`, ...) or a folder: npm runs their `prepare` script, even
+ * with --ignore-scripts, and it goes by this rather than by the lockfile's entry.
+ */
+function plainSpec(spec: unknown): boolean {
+  if (typeof spec !== 'string') return false;
+  if (!/[:/\\]/.test(spec)) return !spec.trim().startsWith('.'); // "." and ".." are folders
+  const alias = /^npm:((?:@[^@/]+\/)?[^@/]+)(?:@([^:/\\]*))?$/.exec(spec);
+  if (alias) return PACKAGE.test(alias[1]!);
+  return TARBALL.test(spec) && (/^file:/i.test(spec) || (/^https:\/\//i.test(spec) && !GIT_HOST.test(spec)));
+}
+
+const DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies'];
+/** The dependencies a package.json (or a lockfile's entry) asks for in a way that isn't a plainSpec. */
+export const oddSpecs = (pkg: Record<string, unknown>): string[] =>
+  DEPENDENCY_FIELDS.flatMap((field) => {
+    const deps = pkg[field];
+    if (deps === undefined) return [];
+    return isObject(deps) ? Object.keys(deps).filter((name) => !plainSpec(deps[name])) : [field];
+  });
+/** The refusal, for `names` out of a repo: quoted, and not all of them. */
+export const oddSpecsReason = (names: string[]) =>
+  `only versions and tarballs are supported as dependencies, not git or folders (npm runs their scripts on install): ${[...new Set(names)]
+    .slice(0, 10)
+    .map((n) => JSON.stringify(n.slice(0, 100)))
+    .join(', ')}`;
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 /** npm's "author" / "repository": a string, or an object with a name / url. */
@@ -192,9 +227,16 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
       allowScripts = b.allowScripts;
     else problems.push('"barista.allowScripts" must be a list of package names');
   }
+  const deps = pkg.dependencies;
+  const hasDependencies = isObject(deps) && Object.keys(deps).length > 0;
+  // Only then does npm run.
+  if (hasDependencies) {
+    const odd = oddSpecs(pkg);
+    if (odd.length) problems.push(oddSpecsReason(odd));
+    if (pkg.workspaces !== undefined) problems.push("workspaces aren't supported in a plugin with dependencies");
+  }
   if (problems.length) return { problem: problems.join('; '), id, title };
 
-  const deps = pkg.dependencies;
   return {
     meta: {
       id: id!,
@@ -211,7 +253,10 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
       requireOneOf,
       requires,
       allowScripts,
-      hasDependencies: isObject(deps) && Object.keys(deps).length > 0,
+      hasDependencies,
+      ...(hasDependencies
+        ? { dependencies: [...Object.keys(deps), ...(isObject(pkg.optionalDependencies) ? Object.keys(pkg.optionalDependencies) : [])] }
+        : {}),
     },
   };
 }

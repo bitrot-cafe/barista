@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, type TestContext, test } from 'node:test';
-import type { Client } from '@fluxerjs/core';
+import { type Client, Events } from '@fluxerjs/core';
 import type { Job, JobHandler } from '../src/plugin.js';
 
 process.env.BARISTA_PLUGINS_DIR = await mkdtemp(join(tmpdir(), 'barista-jobs-'));
@@ -13,7 +14,7 @@ const jobs = await import('../src/jobs.js');
 const { newLoad, beginStop, closeLoad, PluginStoppedError } = await import('../src/guard.js');
 const { botApiFor } = await import('../src/api.js');
 const { setSetting, unsetSetting } = await import('../src/settings.js');
-await import('../src/core-settings.js');
+const { coreSettings } = await import('../src/core-settings.js');
 
 let conn: Awaited<ReturnType<typeof openDb>>;
 before(async () => {
@@ -300,6 +301,94 @@ test('a stored row that doesn’t read back is skipped with a warning; the rest 
   assert.ok(await again.api.get('good'));
   assert.equal(await again.api.get('bad'), null);
   assert.equal(lines.filter((l) => l.includes('Skipped stored job job:rows:bad')).length, 1);
+});
+
+test('a stored cron, time zone or interval that no longer parses: startup goes on, the job is kept, shown and not run', async (t) => {
+  const { advance, lines } = setup(t);
+  const first = plugin('stale', { go: async () => {} });
+  const cron = { cron: '0 12 * * *', maxLate: Number.POSITIVE_INFINITY };
+  for (const key of ['cron', 'zone', 'every', 'cut']) await first.api.schedule('go', { ...cron, key, ifInterrupted: 'skip' });
+  await first.api.schedule('go', { ...cron, key: 'good', ifInterrupted: 'skip' });
+  const set = (key: string, values: object) => database().updateTable('timers').set(values).where('key', '=', `job:stale:${key}`).execute();
+  await set('cron', { repeat: 'cron:61 * * * *' });
+  await set('zone', { options: JSON.stringify({ maxLate: null, ifInterrupted: 'skip', timezone: 'Mars/Base' }) });
+  await set('every', { repeat: 'every:soon' });
+  // Cut off while running: the next slot is worked out while starting.
+  await set('cut', { repeat: 'cron:nonsense', running_at: new Date(START).toISOString(), attempts: 1 });
+  jobs.resetJobs();
+  await jobs.loadJobs();
+  const ran: string[] = [];
+  const { api } = plugin('stale', { go: async (job) => void ran.push(job.key) });
+  advance(12 * 3_600_000);
+  await settle();
+  assert.deepEqual(ran, ['good']);
+  for (const key of ['cron', 'zone', 'every', 'cut']) {
+    assert.equal(jobs.jobsOf('stale').find((j) => j.key === key)?.state, 'broken', key);
+    assert.equal(lines.filter((l) => l.includes(`job ${key} of stale`)).length, 1, `${key}: said once`);
+  }
+  assert.equal(jobs.jobsSummary().find((s) => s.id === 'stale')?.broken, 4);
+  assert.equal((await database().selectFrom('timers').select('key').where('owner', '=', 'stale').execute()).length, 5, 'none deleted');
+  // Scheduling it again repairs it.
+  await api.schedule('go', { in: 60_000, key: 'cron', ...opts });
+  advance(60_000);
+  await settle();
+  assert.deepEqual(ran, ['good', 'cron']);
+});
+
+test('a time zone that stops parsing while the bot runs: the job runs once, then waits instead of looping', async (t) => {
+  const { advance, lines } = setup(t);
+  const ran: string[] = [];
+  const { api } = plugin('drift', { go: async (job) => void ran.push(job.key) });
+  await api.schedule('go', { cron: '* * * * *', key: 'k', ...opts });
+  await api.schedule('go', { cron: '* * * * *', key: 'late', maxLate: 0, ifInterrupted: 'skip' });
+  // As if the zone had left the time zone database.
+  t.mock.method(coreSettings, 'timezone', () => 'Mars/Base');
+  advance(60_000);
+  await settle();
+  advance(120_000);
+  await settle();
+  assert.deepEqual(ran.sort(), ['k', 'late']);
+  assert.ok(jobs.jobsOf('drift').every((j) => j.state === 'broken'));
+  assert.equal(lines.filter((l) => l.includes('of drift')).length, 2);
+  const rows = await database().selectFrom('timers').selectAll().where('owner', '=', 'drift').execute();
+  assert.deepEqual(
+    rows.map((r) => [r.running_at, r.attempts]),
+    [
+      [null, 0],
+      [null, 0],
+    ],
+    'not left claimed',
+  );
+});
+
+test('jobs of a guild the bot left wait, without spinning the timer; back in it, they run or are too late', async (t) => {
+  const { advance } = setup(t);
+  const { trackGuilds, syncGuilds } = await import('../src/guilds.js');
+  const [LEFT, STAYED] = ['801', '802'];
+  const gateway = Object.assign(new EventEmitter(), { guilds: new Map() });
+  trackGuilds(gateway as unknown as Client, jobs.rearmJobs);
+  await syncGuilds([{ id: LEFT }, { id: STAYED }]);
+  const ran: string[] = [];
+  const { api } = plugin('gone', { go: async (job) => void ran.push(job.key) });
+  await api.schedule('go', { in: 60_000, key: 'waits', guildId: LEFT, ...opts });
+  await api.schedule('go', { in: 60_000, key: 'late', guildId: LEFT, maxLate: 1_000, ifInterrupted: 'rerun' });
+  await api.schedule('go', { in: 60_000, key: 'other', guildId: STAYED, ...opts });
+  gateway.emit(Events.GuildDelete, { id: LEFT });
+  const timers = t.mock.method(globalThis, 'setTimeout');
+  advance(60_000);
+  await settle();
+  assert.deepEqual(ran, ['other']);
+  assert.ok(jobs.jobsOf('gone').every((j) => j.left && j.held));
+  const armed = timers.mock.callCount();
+  advance(600_000);
+  await settle();
+  assert.equal(timers.mock.callCount(), armed, 'nothing armed for them');
+  gateway.emit(Events.GuildCreate, { id: LEFT });
+  advance(1);
+  await settle();
+  assert.deepEqual(ran, ['other', 'waits']);
+  assert.equal(await api.get('late'), null);
+  await database().deleteFrom('guilds').execute();
 });
 
 test('maxLate: 0 runs a job a timer fires a little late (real timers)', async () => {

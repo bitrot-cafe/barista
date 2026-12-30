@@ -13,13 +13,29 @@ import { createLogger } from './logger.js';
  * removal while offline goes unnoticed: the safe way to fall short. After Ready, GuildCreate means
  * "joined" and GuildDelete "removed" (the library doesn't emit GuildDelete for an outage).
  * GuildAvailable also fills in a stub's name.
+ *
+ * Nothing about a guild is deleted when the bot leaves (it may be back): its scheduled jobs wait (jobs.ts), and root can
+ * delete what's stored (`!root data guild`). Which guilds it left is also held in memory, ahead of the database: jobs ask
+ * each time one is due.
  */
 
 const log = createLogger('guilds');
 
 type GuildLike = { id: string; name?: string | null };
 
+/** Every recorded guild: whether the bot left it. */
+const known = new Map<string, boolean>();
+/** The bot was in this guild and isn't anymore. False for one it never heard of. */
+export const hasLeft = (guildId: string) => known.get(guildId) === true;
+
+/** Startup: which guilds the bot left before. */
+export async function loadGuilds() {
+  known.clear();
+  for (const g of await db().selectFrom('guilds').select(['guild_id', 'left_at']).execute()) known.set(g.guild_id, g.left_at !== '');
+}
+
 async function joined(guild: GuildLike) {
+  known.set(guild.id, false);
   const now = new Date().toISOString();
   const name = guild.name ?? '';
   await db()
@@ -39,6 +55,7 @@ async function joined(guild: GuildLike) {
 }
 
 async function left(guildId: string) {
+  known.set(guildId, true);
   const now = new Date().toISOString();
   await db().updateTable('guilds').set({ left_at: now, updated_at: now }).where('guild_id', '=', guildId).execute();
 }
@@ -49,6 +66,9 @@ async function left(guildId: string) {
  * from all of them" (it means the list isn't complete): the sweep is skipped. Returns the guilds marked left.
  */
 export async function syncGuilds(current: GuildLike[]) {
+  // Memory first, in one step: jobs may start right after Ready.
+  if (current.length) for (const id of known.keys()) known.set(id, true);
+  for (const guild of current) known.set(guild.id, false);
   for (const guild of current) await joined(guild);
   const ids = new Set(current.map((g) => g.id));
   const stored = await db().selectFrom('guilds').select('guild_id').where('left_at', '=', '').execute();
@@ -65,11 +85,19 @@ export async function syncGuilds(current: GuildLike[]) {
 
 const quietly = (what: string, work: Promise<unknown>) => work.catch((error) => log.error(`Couldn't record ${what}`, error));
 
-/** Keep the guilds table current (see the comment at the top). */
-export function trackGuilds(client: Client) {
-  client.on(Events.Ready, () => void quietly('the guild list', syncGuilds([...client.guilds.values()])));
-  client.on(Events.GuildCreate, (guild) => void quietly(`guild ${guild.id}`, joined(guild)));
-  client.on(Events.GuildAvailable, (guild) => void quietly(`guild ${guild.id}`, joined(guild)));
+/** Keep the guilds table current (see the comment at the top). `back`: the bot is in a guild again that it had left. */
+export function trackGuilds(client: Client, back: () => void) {
+  const present = (guild: GuildLike) => {
+    const returned = hasLeft(guild.id);
+    void quietly(`guild ${guild.id}`, joined(guild));
+    if (returned) back();
+  };
+  client.on(Events.Ready, () => {
+    void quietly('the guild list', syncGuilds([...client.guilds.values()]));
+    back();
+  });
+  client.on(Events.GuildCreate, present);
+  client.on(Events.GuildAvailable, present);
   client.on(Events.GuildDelete, (guild) => {
     log.notice(`Removed from guild ${guild.name ?? guild.id}`, { guild: guild.id });
     void quietly(`leaving guild ${guild.id}`, left(guild.id));

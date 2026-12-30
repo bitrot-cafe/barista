@@ -16,6 +16,7 @@ const { commands } = await import('../src/registry.js');
 const { resetCooldowns } = await import('../src/cooldown.js');
 const { setApplicationOwner, setRoles } = await import('../src/roles.js');
 const { setSetting } = await import('../src/settings.js');
+const { setDebug } = await import('../src/logger.js');
 
 const BOT = '1000';
 const GUILD = '2000';
@@ -422,4 +423,25 @@ test('ctx.signal is a new signal for each run', async () => {
   assert.equal(signals.length, 2);
   assert.notEqual(signals[0], signals[1]);
   assert.ok(signals.every((s) => !s.aborted));
+});
+
+test('a failing command: what the user wrote is logged in debug mode only', async (t) => {
+  const lines: string[] = [];
+  for (const level of ['log', 'warn', 'error'] as const)
+    t.mock.method(
+      console,
+      level,
+      (...a: unknown[]) => void lines.push(a.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(' ')),
+    );
+  t.after(() => setDebug(null));
+  const fail = () => send('!slow throw my-private-words', { author: 'owner' });
+  await fail();
+  assert.ok(
+    lines.some((l) => l.includes('"slow" failed') && l.includes('owner')),
+    'who and where is',
+  );
+  assert.ok(!lines.some((l) => l.includes('my-private-words')));
+  setDebug(true);
+  await fail();
+  assert.ok(lines.some((l) => l.includes('my-private-words')));
 });

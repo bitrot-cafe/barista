@@ -7,30 +7,58 @@ import { createStore } from './store.js';
  *   - a plugin blamed for CRASH_LIMIT crashes within CRASH_WINDOW_MS is disabled (root re-enables it);
  *   - CRASH_LIMIT crashes nobody could be blamed for start the bot in safe mode, for that boot.
  * Records used for a decision are cleared, so re-enabling the plugin (or restarting after a fix) starts
- * from zero. Only uncaught exceptions are recorded: restarts, signals and configuration exits aren't
- * crashes. Crashes in safe mode aren't recorded either: no plugin ran, and safe mode can't help.
+ * from zero. Restarts, signals and configuration exits aren't crashes. Crashes in safe mode aren't recorded
+ * either: no plugin ran, and safe mode can't help.
+ *
+ * An unhandled rejection doesn't exit the bot, but counts the same against the plugin blamed for it (one nobody
+ * can be blamed for isn't recorded). One fault can leave many at once: they count as one per REJECTION_GAP_MS.
  */
 
 export const CRASH_LIMIT = 3;
 export const CRASH_WINDOW_MS = 10 * 60_000;
+export const REJECTION_GAP_MS = 10_000;
 const KEY = 'crashes';
 
 /** A crash: when (ms), the plugin blamed (null: nobody), and how (a stack frame, or the plugin's context). */
-export type Crash = { at: number; plugin: string | null; via?: 'stack' | 'context' };
+export type Crash = {
+  at: number;
+  plugin: string | null;
+  via?: 'stack' | 'context';
+  /** An unhandled rejection: the bot went on. */
+  rejection?: true;
+};
 
 const log = createLogger('core');
 const store = () => createStore('core');
 
 const read = async () => ((await store().get<Crash[]>(KEY)) ?? []).filter((c) => c && typeof c.at === 'number');
 
+let last: Promise<unknown> = Promise.resolve();
+/** One at a time: each reads the list and writes it back. Never throws. */
+function add(crash: Crash): Promise<void> {
+  const run = last.then(async () => {
+    try {
+      const recent = (await read()).filter((c) => crash.at - c.at < CRASH_WINDOW_MS);
+      await store().set(KEY, [...recent, crash]);
+    } catch (error) {
+      log.warn("Couldn't record the crash", { error: String(error) });
+    }
+  });
+  last = run;
+  return run;
+}
+
 /** Store a crash. Never throws; the caller caps how long it waits (the database may be what broke). */
-export async function recordCrash(plugin: string | null, via?: Crash['via'], now = Date.now()) {
-  try {
-    const recent = (await read()).filter((c) => now - c.at < CRASH_WINDOW_MS);
-    await store().set(KEY, [...recent, { at: now, plugin, ...(via ? { via } : {}) }]);
-  } catch (error) {
-    log.warn("Couldn't record the crash", { error: String(error) });
-  }
+export const recordCrash = (plugin: string | null, via?: Crash['via'], now = Date.now()) =>
+  add({ at: now, plugin, ...(via ? { via } : {}) });
+
+/** When each plugin's last rejection was recorded. */
+const rejected = new Map<string, number>();
+/** Store an unhandled rejection of a plugin's, unless one was just now. Never throws. */
+export async function recordRejection(plugin: string, via: Crash['via'], now = Date.now()) {
+  if (now - (rejected.get(plugin) ?? Number.NEGATIVE_INFINITY) < REJECTION_GAP_MS) return;
+  rejected.set(plugin, now);
+  await add({ at: now, plugin, via, rejection: true });
 }
 
 /** What the recent crashes call for. Pure: see checkCrashes. */

@@ -270,11 +270,18 @@ export function moveRules(
 /** The rule that decides, and (an allow) every permission lifted at that step. */
 /**
  * For deleting data (data.ts): `run` deletes the rows, with no other rule change in between; then memory loses the rules
- * naming the user, or everything about the plugin. Nothing changes in memory if it throws.
+ * naming the user, or everything about the plugin or the guild. Nothing changes in memory if it throws.
  */
-export function withRulesGone<T>({ userId, pluginId }: { userId?: string; pluginId?: string }, run: () => Promise<T>): Promise<T> {
+export function withRulesGone<T>(
+  { userId, pluginId, guildId: gone }: { userId?: string; pluginId?: string; guildId?: string },
+  run: () => Promise<T>,
+): Promise<T> {
   return serial(async () => {
     const result = await run();
+    if (gone !== undefined) {
+      rules.delete(gone);
+      off.delete(gone);
+    }
     for (const [guildId, map] of rules) {
       for (const [key, r] of map)
         if ((r.principal.type === 'user' && r.principal.id === userId) || (r.target.type === 'plugin' && r.target.name === pluginId))

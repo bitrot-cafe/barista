@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import SQLite from 'better-sqlite3';
-import { Kysely, PostgresDialect, SqliteDialect } from 'kysely';
+import { Kysely, PostgresAdapter, PostgresDialect, SqliteDialect } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import pg from 'pg';
 import { appRoot } from '../config.js';
@@ -61,8 +61,11 @@ export async function migrate(db: Db): Promise<string[]> {
   return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
 }
 
-/** A URL safe to log: the password is hidden. */
-export const describeUrl = (url: string) => url.replace(/\/\/([^:/@]+):[^@]*@/, '//$1:***@');
+/**
+ * A URL safe to log: the password is hidden. By its text, since a URL that doesn't parse is logged too: up to the last `@`,
+ * because a password may hold one that isn't encoded (at worst this hides more than the password).
+ */
+export const describeUrl = (url: string) => url.replace(/\/\/([^:]*):.*@/s, '//$1:***@').replace(/([?&]password=)[^&]*/gi, '$1***');
 
 // ---- The bot's database (opened once at startup) --------------------------------------------------
 
@@ -80,6 +83,9 @@ export function db(): Db {
   if (!current) throw new Error('Database not initialized (initDb was not called)');
   return current;
 }
+
+/** Whether the bot's database is Postgres, for the little SQL that isn't the same on both. */
+export const isPostgres = () => db().getExecutor().adapter instanceof PostgresAdapter;
 
 export async function closeDb() {
   await current?.destroy();

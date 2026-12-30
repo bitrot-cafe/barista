@@ -198,7 +198,13 @@ export async function handleMessage(message: Message, me: string | undefined) {
         log.info(`Command "${command.name}" was cut off: its plugin ${command.origin} was stopped`);
         return void (await message.reply(stoppedReply(command)).catch(() => {}));
       }
-      const context = { user: message.author.id, guild: message.guildId, channel: message.channelId, content: clip(message.content, 300) };
+      const context = {
+        user: message.author.id,
+        guild: message.guildId,
+        channel: message.channelId,
+        // What someone wrote isn't the log's to keep, unless a root is debugging.
+        ...(isDebug() ? { content: clip(message.content, 300) } : {}),
+      };
       // The API refused for lack of a permission (often: the bot can't post in this channel). That's a
       // guild's configuration, not a bug: logged at info, so it reaches the console but not the log channel
       // (whose flood guard would otherwise spend its budget on these and drop real errors).

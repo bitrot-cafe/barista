@@ -263,6 +263,7 @@ const jobsCmd: Command = {
           r.running ? `${r.running} running` : '',
           r.skipped ? `${r.skipped} skipped as too late` : '',
           r.gaveUp ? `⚠️ ${r.gaveUp} given up` : '',
+          r.broken ? `⚠️ ${r.broken} can't be scheduled` : '',
           r.noHandler ? `⚠️ ${r.noHandler} without a handler` : '',
           r.next ? `next ${when(r.next.at)} (${code(r.next.key, 60)})` : '',
         ].filter(Boolean);
@@ -285,13 +286,17 @@ const jobsCmd: Command = {
       const state =
         j.state === 'gaveUp'
           ? '⚠️ given up (cut off 3 times)'
-          : j.state === 'running'
-            ? `running since ${when(j.runningSince!)}`
-            : j.state === 'queued'
-              ? 'waiting to run'
-              : j.held
-                ? 'waits: the plugin is off in its server'
-                : `next ${when(j.due)}`;
+          : j.state === 'broken'
+            ? "⚠️ can't be scheduled (its repeat doesn't read)"
+            : j.state === 'running'
+              ? `running since ${when(j.runningSince!)}`
+              : j.state === 'queued'
+                ? 'waiting to run'
+                : j.left
+                  ? 'waits: the bot left its server'
+                  : j.held
+                    ? 'waits: the plugin is off in its server'
+                    : `next ${when(j.due)}`;
       return `${code(j.key, 80)} · ${code(j.name, 40)} · ${state}${j.repeat ? ` · ${j.repeat}` : ''}${j.noHandler ? ' · ⚠️ no handler' : ''}`;
     });
     const pages = chunk(lines, 15);

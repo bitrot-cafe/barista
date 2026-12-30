@@ -6,7 +6,7 @@ import { clearCrashes } from './crashes.js';
 import { type Db, db } from './db/index.js';
 import { NONE } from './db/schema.js';
 import { runCommand } from './exec.js';
-import { parseLock, type DepsInfo } from './deps.js';
+import { parseLock, SHRINKWRAP, shrinkwrapProblem, type DepsInfo } from './deps.js';
 import { coreSettings } from './core-settings.js';
 import { CREDENTIALS_FILE, explain, gitEnv, loginFor } from './git-credentials.js';
 import { createLogger } from './logger.js';
@@ -660,13 +660,14 @@ async function pluginsAt(name: string, commit: string) {
     const parsed = parseMeta(await file('package.json'));
     if (!parsed) return null;
     if (!('meta' in parsed)) return { path, problem: parsed.problem };
-    const { api, fluxer, hasDependencies, allowScripts } = parsed.meta;
+    const { api, fluxer, hasDependencies, allowScripts, dependencies } = parsed.meta;
     const versions = { path, api, fluxer, meta: parsed.meta };
     if (!hasDependencies) return versions;
     const lock = await file('package-lock.json');
     if (lock === null) return { ...versions, problem: 'it has dependencies but no package-lock.json' };
+    if ((await file(SHRINKWRAP)) !== null) return { ...versions, problem: shrinkwrapProblem };
     try {
-      return { ...versions, deps: parseLock(lock, allowScripts) };
+      return { ...versions, deps: parseLock(lock, allowScripts, dependencies) };
     } catch (error) {
       return { ...versions, problem: (error as Error).message };
     }

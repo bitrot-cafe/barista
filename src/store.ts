@@ -1,5 +1,5 @@
 import { sql } from 'kysely';
-import { db } from './db/index.js';
+import { db, isPostgres } from './db/index.js';
 import { NONE } from './db/schema.js';
 import { isId } from './checks.js';
 
@@ -32,6 +32,26 @@ export type Store = {
   /** The same store, for one user (within the current guild, if any). */
   user(userId: string): Store;
 };
+
+/** The first text after everything that starts with `prefix`, by code point; null if there's none. */
+function after(prefix: string): string | null {
+  const points = [...prefix].map((c) => c.codePointAt(0)!);
+  while (points.at(-1) === 0x10ffff) points.pop();
+  const last = points.pop();
+  if (last === undefined) return null;
+  return String.fromCodePoint(...points, last === 0xd7ff ? 0xe000 : last + 1); // surrogates aren't characters
+}
+
+/**
+ * `key` starts with `prefix`, as a range: an index can answer it, and nothing in the prefix has a meaning of its own (LIKE's
+ * case sensitivity also differs between the two). Compared by code point: SQLite does, Postgres when told to.
+ */
+function startsWith(prefix: string) {
+  const text = Buffer.from(prefix).toString(); // half an emoji is stored as U+FFFD
+  const end = after(text);
+  const key = isPostgres() ? sql`key collate "C"` : sql`key`;
+  return end === null ? sql<boolean>`${key} >= ${text}` : sql<boolean>`(${key} >= ${text} and ${key} < ${end})`;
+}
 
 export function createStore(namespace: string, guildId = NONE, userId = NONE): Store {
   const rows = () => db().selectFrom('kv').where('namespace', '=', namespace).where('guild_id', '=', guildId).where('user_id', '=', userId);
@@ -68,8 +88,7 @@ export function createStore(namespace: string, guildId = NONE, userId = NONE): S
     },
     async list(prefix = '') {
       let query = rows().select(['key', 'value']);
-      // substr, not LIKE: LIKE's case sensitivity differs between SQLite and Postgres.
-      if (prefix) query = query.where(sql<boolean>`substr(key, 1, ${prefix.length}) = ${prefix}`);
+      if (prefix) query = query.where(startsWith(prefix));
       return (await query.orderBy('key').execute()).map((r) => ({ key: r.key, value: JSON.parse(r.value) }));
     },
     async listUsers(prefix = '') {
@@ -80,7 +99,7 @@ export function createStore(namespace: string, guildId = NONE, userId = NONE): S
         .where('namespace', '=', namespace)
         .where('guild_id', '=', guildId)
         .where('user_id', '!=', NONE);
-      if (prefix) query = query.where(sql<boolean>`substr(key, 1, ${prefix.length}) = ${prefix}`);
+      if (prefix) query = query.where(startsWith(prefix));
       return (await query.orderBy('key').orderBy('user_id').execute()).map((r) => ({
         userId: r.user_id,
         key: r.key,

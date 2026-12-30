@@ -46,6 +46,7 @@ The prefix is `!` by default (each server can choose its own), and mentioning th
 | `!root plugins …` | root | Install, enable, update and remove plugins (see below) |
 | `!root data user <user> [--delete]` | root | What the bot stores about a user, and deleting it (see Stored data) |
 | `!root data plugin <id> [--delete]` | root | What a disabled or removed plugin left behind, and deleting it |
+| `!root data guild [id] [--delete]` | root | The servers the bot left; what's stored for one, and deleting it |
 | `!root restart` | root | Restart the bot |
 | `!root debug [on\|off]` | root | Debug mode: debug logs, error details in replies, plugin guardrails off |
 | `!root helppage` | root | Regenerate the web help page |
@@ -160,8 +161,13 @@ until it's deleted.
   "deleted user".
 - It reports, and leaves, what the bot can't judge: a setting, a plugin's own entry, a config file or `permissions.yaml` that names them.
   Chat messages, the log channel, log files and backups aren't the bot's to delete.
-- `!root data plugin <id>` does the same for what a plugin left behind (settings, entries, jobs, servers' rules on it). Disable the
-  plugin first. Its config file stays, since it can hold secrets.
+- `!root data plugin <id>` does the same for what a plugin left behind (settings, entries, jobs, servers' rules on it, its commands'
+  cooldowns, the approval of its dependencies). Disable the plugin first. Its config file stays, since it can hold secrets.
+- `!root data guild` lists the servers the bot left; with an ID, it does the same for one (its settings, entries, jobs, cooldowns
+  and rules). Nothing is deleted by itself when the bot leaves, in case it comes back: until then that server's jobs wait. While
+  the bot is in a server, its data can't be deleted this way.
+- **The audit log is never pruned**: it grows for as long as the bot runs, and deleting a plugin's or a server's data leaves its
+  entries. Deleting a user's takes their ID and name out of them.
 
 ## Web help page
 
@@ -266,7 +272,9 @@ doesn't manage are ignored, with a warning.
 `enable`, `update`, or a prompt at startup), and is asked again whenever either changes. Installs run with
 install scripts off (`npm ci --ignore-scripts`); only packages listed in the plugin's `allowScripts` get
 theirs run. Every package must come from an https tarball with an integrity hash (the npm registry) or a
-local tarball: git dependencies are refused, because npm runs their scripts regardless. An enabled plugin
+local tarball. Git dependencies, folders (`file:` to one, links, workspaces), an `npm-shrinkwrap.json` and packages
+that bring their own are refused, development dependencies included, because npm runs scripts for them, or installs
+what root hasn't seen. An enabled plugin
 waiting for approval at startup is asked about in the log channel (else by DM to the owner); any bot root
 can answer, and ✅ loads it straight away. `BARISTA_AUTO_INSTALL_LOCAL_DEPS=true` skips the question for
 `local/` plugins. Approving narrows what runs at install; the dependency's code still runs inside the bot.
@@ -279,9 +287,11 @@ loaded wins).
 setup or stop hook, and a failing event listener (the other listeners still run). A plugin whose import
 and factory take over 30 s isn't loaded; a setup taking over 30 s isn't waited for; each stop gets 2 s at
 shutdown (30 s on a soft stop).
-An error nothing catches still restarts the bot, but is first recorded, with the plugin it came from
-(from the stack, else from which plugin started the timer or callback). A plugin blamed for 3 crashes
-within 10 minutes is **disabled** at the next start (logged, audited; re-enable it once fixed). 3 crashes
+An exception nothing catches still restarts the bot, but is first recorded, with the plugin it came from
+(from the stack, else from which plugin started the timer or callback). A promise rejection nothing catches is
+logged and the bot goes on, but it counts against its plugin like a crash (several within 10 seconds as one).
+A plugin blamed for 3 of either within 10 minutes is **disabled** at the next start, if that's within the same 10
+minutes (logged, audited; re-enable it once fixed); rejections alone don't cause that start. 3 crashes
 that can't be traced to a plugin start the bot in safe mode, for that boot only. A plugin crashing the bot
 less often than that (about once every 5 minutes or slower) is never disabled: the logs name it each time.
 

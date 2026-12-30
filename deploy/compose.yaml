@@ -37,7 +37,7 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
-    stop_grace_period: 15s # the bot exits within ~5s of SIGTERM
+    stop_grace_period: 15s # the bot exits within ~9s of SIGTERM
     logging: &logging
       driver: json-file
       options:

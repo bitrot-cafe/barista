@@ -227,6 +227,9 @@ export function forgetStored(scope: string) {
   for (const map of stored.values()) for (const k of map.keys()) if (k.startsWith(id(scope, ''))) map.delete(k);
 }
 
+/** The same, for everything a guild set. */
+export const forgetGuildSettings = (guildId: string) => void stored.delete(guildId);
+
 /** Where a setting's value comes from, and what it is. Pass a guild for perGuild settings. */
 export function resolve(scope: string, key: string, guildId = GLOBAL): Resolved {
   const def = defOf(scope, key);

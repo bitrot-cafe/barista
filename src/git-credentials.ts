@@ -66,7 +66,11 @@ export async function loginFor(repoUrl: string): Promise<Login | null> {
   let text: string;
   try {
     const { mode, mtimeMs } = await stat(file());
-    if (mode & 0o004) warnOnce(`mode ${mtimeMs}`, `${CREDENTIALS_FILE} can be read by every user of the machine: chmod 600 it`);
+    if (mode & 0o044)
+      warnOnce(
+        `mode ${mtimeMs}`,
+        `${CREDENTIALS_FILE} can be read by ${mode & 0o004 ? 'every user of the machine' : 'other users of the machine (its group)'}: chmod 600 it`,
+      );
     text = await readFile(file(), 'utf8');
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;

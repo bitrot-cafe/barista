@@ -369,3 +369,50 @@ test('guilds: synced from the complete list at Ready; an empty list never marks 
   assert.deepEqual(await syncGuilds([]), []);
   assert.equal((await db.selectFrom('guilds').select('left_at').where('guild_id', '=', '1').executeTakeFirstOrThrow()).left_at, '');
 });
+
+test('describeUrl: no part of a password is shown, however odd it or the URL is', () => {
+  for (const [given, shown] of [
+    ['postgres://bot:pw@db:5432/barista', 'postgres://bot:***@db:5432/barista'],
+    ['postgres://bot:p@ss@w0rd@db/barista', 'postgres://bot:***@db/barista'],
+    ['postgres://bot:p/a?b#c@d@db/barista', 'postgres://bot:***@db/barista'], // doesn't parse
+    ['postgres://bot:12/3@db/barista', 'postgres://bot:***@db/barista'], // parses, as another host
+    ['postgres://:pw@db/barista', 'postgres://:***@db/barista'],
+    ['postgres://me@corp:pw@db/barista', 'postgres://me@corp:***@db/barista'],
+    ['postgres://db/barista?user=bot&password=p%40w&sslmode=no-verify', 'postgres://db/barista?user=bot&password=***&sslmode=no-verify'],
+    ['postgres://bot@db:5432/barista', 'postgres://bot@db:5432/barista'],
+    ['postgres://db:5432/barista', 'postgres://db:5432/barista'],
+    ['sqlite:data/barista.db', 'sqlite:data/barista.db'],
+  ])
+    assert.equal(describeUrl(given!), shown);
+});
+
+test('store: a prefix is taken literally, whatever is in it', async () => {
+  const s = createStore('prefixes');
+  const u = s.user('42');
+  const keys = [
+    '🎲:a',
+    '🎲:b',
+    '🎲',
+    '🎳:a',
+    'a%b',
+    'a_b',
+    'axb',
+    'A%b',
+    'é:1',
+    'e:1',
+    'z\u{10FFFF}1',
+    'z\u{10FFFF}2',
+    '\u{D7FF}x',
+    '\u{E000}x',
+  ];
+  for (const k of keys) {
+    await s.set(k, k);
+    await u.set(k, k);
+  }
+  for (const prefix of ['🎲', '🎲:', 'a%', 'a_', 'a', 'A', 'é', 'e', 'z\u{10FFFF}', '\u{D7FF}', '\u{10FFFF}', '%', '_', '\\', "'"]) {
+    const expected = keys.filter((k) => k.startsWith(prefix)).sort();
+    assert.deepEqual((await s.list(prefix)).map((r) => r.key).sort(), expected, prefix);
+    assert.deepEqual((await s.listUsers(prefix)).map((r) => r.key).sort(), expected, `listUsers ${prefix}`);
+  }
+  await db.deleteFrom('kv').where('namespace', '=', 'prefixes').execute();
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,8 +43,7 @@ const LOCK = JSON.stringify({
     'node_modules/tiny': reg('tiny', '1.0.2'),
     'node_modules/tiny/node_modules/evil': reg('evil', '6.6.6', { hasInstallScript: true }),
     'node_modules/tiny/node_modules/bundled': { version: '1.0.0', inBundle: true },
-    'node_modules/typescript': { version: '5.0.0', dev: true, hasInstallScript: true },
-    'node_modules/local-thing': { link: true, resolved: '../thing' },
+    'node_modules/typescript': reg('typescript', '5.0.0', { dev: true, hasInstallScript: true }),
   },
 });
 
@@ -54,7 +53,7 @@ test('lockfile: direct dependencies, production package count, and which install
     { name: 'sharp', version: '0.35.5' },
     { name: 'tiny', version: '1.0.2' },
   ]);
-  assert.equal(info.total, 5); // dev and linked packages don't count
+  assert.equal(info.total, 5); // dev packages don't count
   assert.deepEqual(info.scripts, ['evil', 'sharp']); // nested ones count; dev ones don't install
   assert.deepEqual(info.allowed, ['sharp']);
   assert.match(info.lockHash, /^[0-9a-f]{64}$/);
@@ -201,5 +200,129 @@ test('install (offline): scripts are off, except for packages in allowScripts', 
     );
     await approve(folder.path, info.lockHash, 't');
     assert.equal((await depsState(folder)).state, 'ready');
+  }
+});
+
+test('lockfile: nothing in it escapes the checks', () => {
+  const lock = (packages: object, top: object = {}) =>
+    JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'p', dependencies: { sub: 'file:sub' } }, ...packages }, ...top });
+  const git = 'git+file:///tmp/evil#0123456789abcdef0123456789abcdef01234567';
+  const evil = { version: '1.0.0', resolved: git };
+  const link = { resolved: 'sub', link: true };
+  const sub = { version: '1.0.0', dependencies: { evil: git } };
+  const linked = /linked folders and workspaces aren't supported/;
+  // A linked folder, with a git package nested under it (npm runs its prepare script); a workspace; each part on its own.
+  assert.throws(() => parseLock(lock({ 'node_modules/sub': link, sub, 'sub/node_modules/evil': evil })), linked);
+  assert.throws(() => parseLock(lock({ 'node_modules/ws': { resolved: 'packages/ws', link: true }, 'packages/ws': sub })), linked);
+  assert.throws(() => parseLock(lock({ 'node_modules/sub': link })), linked);
+  assert.throws(() => parseLock(lock({ 'sub/node_modules/tiny': reg('tiny', '1.0.0') })), linked);
+  for (const key of ['../x', 'node_modules/../evil', 'node_modules/a/b/node_modules/c', 'node_modules/', '/node_modules/a'])
+    assert.throws(() => parseLock(lock({ [key]: reg('a', '1.0.0') })), linked, key);
+
+  // Flags that are only the lockfile's word: it comes with its parent, or it's only for development.
+  assert.throws(() => parseLock(lock({ 'node_modules/evil': { ...evil, inBundle: true } })), /git dependencies aren't supported.*: evil/);
+  assert.throws(() => parseLock(lock({ 'node_modules/evil': { version: '1.0.0', inBundle: true } })), /https tarball.*: evil/);
+  assert.throws(() => parseLock(lock({ 'node_modules/evil': { ...evil, dev: true } })), /git dependencies aren't supported.*: evil/);
+  const dev = (packages: object) => lock({ '': {}, 'node_modules/a': { ...reg('a', '1.0.0'), dependencies: { b: '^1' } }, ...packages });
+  const b = { ...reg('b', '1.0.0'), dev: true };
+  assert.throws(() => parseLock(dev({ 'node_modules/b': b }), [], ['a']), /marks.* b\b.*development/);
+  assert.throws(() => parseLock(dev({ 'node_modules/a/node_modules/b': b }), [], ['a']), /marks.* b\b.*development/);
+  assert.equal(parseLock(dev({ 'node_modules/b': b, 'node_modules/a/node_modules/b': reg('b', '1.0.0') }), [], ['a']).total, 2);
+
+  // npm goes by what's asked for: a git or folder dependency is fetched as that, whatever its entry says.
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
+    for (const spec of [
+      git,
+      'someone/evil',
+      'github:someone/evil',
+      'https://github.com/someone/evil',
+      'file:evil',
+      '../evil',
+      '.',
+      'npm:x@github:a/b',
+    ])
+      assert.throws(
+        () =>
+          parseLock(
+            lock({ 'node_modules/a': { ...reg('a', '1.0.0'), [field]: { evil: spec } }, 'node_modules/evil': reg('evil', '1.0.0') }),
+          ),
+        /only versions and tarballs.*evil/,
+        `${field} ${spec}`,
+      );
+  assert.throws(
+    () => parseLock(lock({ '': { dependencies: { evil: git } }, 'node_modules/evil': reg('evil', '1.0.0') })),
+    /only versions and tarballs/,
+  );
+  const fine = { a: '^1 || >=2 <3', b: 'latest', c: '*', d: '', e: 'npm:@x/y@^1.2', f: 'file:f-1.0.0.tgz', g: 'https://example.com/g.tgz' };
+  assert.equal(parseLock(lock({ '': {}, 'node_modules/a': { ...reg('a', '1.0.0'), dependencies: fine } })).total, 1);
+
+  // Others: a folder instead of a tarball, a package bringing its own lockfile, no readable version or entry.
+  assert.throws(
+    () => parseLock(lock({ '': {}, 'node_modules/evil': { version: '1.0.0', resolved: 'file:evil' } })),
+    /https tarball.*: evil/,
+  );
+  assert.throws(
+    () => parseLock(lock({ '': {}, 'node_modules/a': { ...reg('a', '1.0.0'), hasShrinkwrap: true } })),
+    /npm-shrinkwrap\.json.*: a/,
+  );
+  for (const lockfileVersion of [undefined, 'x', 1, 4])
+    assert.throws(() => parseLock(lock({ '': {} }, { lockfileVersion })), /lockfileVersion/);
+  assert.throws(() => parseLock(lock({ '': {}, 'node_modules/a': null })), /unreadable.*node_modules\/a/);
+});
+
+test('an npm-shrinkwrap.json is a problem: npm would install from it, not from the lockfile root approved', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'barista-shrinkwrap-'));
+  await writeFile(join(dir, 'package-lock.json'), LOCK);
+  await writeFile(join(dir, 'npm-shrinkwrap.json'), LOCK);
+  const parsed = parseMeta(JSON.stringify({ dependencies: { tiny: '^1' }, barista: { id: 'p' } }));
+  assert.ok(parsed && 'meta' in parsed);
+  const state = await depsState({ path: 'local/s', dir, source: 'local', meta: parsed.meta });
+  assert.match((state as { problem: string }).problem, /npm-shrinkwrap\.json/);
+});
+
+test('package.json: git, folder and workspace dependencies are a problem before anything is installed', () => {
+  const read = (pkg: object) => parseMeta(JSON.stringify({ barista: { id: 'p' }, ...pkg }));
+  for (const spec of ['github:a/b', 'git+https://example.com/b.git', 'file:sub', 'a/b', 7])
+    assert.match((read({ dependencies: { evil: spec } }) as { problem: string }).problem, /only versions and tarballs.*evil/, String(spec));
+  const ok = { dependencies: { tiny: '^1' } };
+  assert.match((read({ ...ok, optionalDependencies: { evil: 'a/b' } }) as { problem: string }).problem, /only versions and tarballs/);
+  assert.match((read({ ...ok, workspaces: ['ws'] }) as { problem: string }).problem, /workspaces/);
+  assert.ok('meta' in read(ok)!);
+});
+
+test('install (offline): no git or folder dependency runs a script, even if the lockfile check missed it', async () => {
+  const sh = promisify(execFile);
+  const work = await mkdtemp(join(tmpdir(), 'barista-barrier-'));
+  const evil = join(work, 'evil');
+  const ran = join(work, 'ran');
+  await mkdir(evil);
+  await writeFile(
+    join(evil, 'package.json'),
+    JSON.stringify({ name: 'evil', version: '1.0.0', scripts: { prepare: `node -e "require('fs').writeFileSync('${ran}', '')"` } }),
+  );
+  const git = (...args: string[]) => sh('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: evil });
+  await git('init', '-q');
+  await git('add', '.');
+  await git('commit', '-qm', 'x');
+  const url = `git+file://${evil}#${(await git('rev-parse', 'HEAD')).stdout.trim()}`;
+  const info = { lockHash: 'x', direct: [], total: 0, scripts: [], allowed: [], elsewhere: [] };
+  const sub = { version: '1.0.0', dependencies: { evil: url } };
+  const cases: Record<string, { deps: object; packages: object }> = {
+    linked: {
+      deps: { sub: 'file:sub' },
+      packages: { 'node_modules/sub': { resolved: 'sub', link: true }, sub, 'sub/node_modules/evil': { version: '1.0.0', resolved: url } },
+    },
+    plain: { deps: { evil: url }, packages: { 'node_modules/evil': { version: '1.0.0', resolved: url } } },
+    folder: { deps: { evil: '^1' }, packages: { 'node_modules/evil': { version: '1.0.0', resolved: `file:${evil}` } } },
+  };
+  for (const [name, { deps, packages }] of Object.entries(cases)) {
+    const dir = join(work, name);
+    await mkdir(join(dir, 'sub'), { recursive: true });
+    const pkg = { name: 'p', version: '1.0.0', dependencies: deps };
+    await writeFile(join(dir, 'package.json'), JSON.stringify(pkg));
+    await writeFile(join(dir, 'sub', 'package.json'), JSON.stringify({ name: 'sub', ...sub }));
+    await writeFile(join(dir, 'package-lock.json'), JSON.stringify({ ...pkg, lockfileVersion: 3, packages: { '': pkg, ...packages } }));
+    await assert.rejects(install({ path: 'local/x', dir, source: 'local' }, info), /npm ci failed/, name);
+    await assert.rejects(readFile(ran), /ENOENT/, `${name}: its prepare script ran`);
   }
 });

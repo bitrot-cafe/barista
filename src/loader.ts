@@ -794,7 +794,7 @@ async function runSetup(p: LoadedPlugin, client: Client) {
  * Abort every signal (bot.signal, ctx.signal), then run every plugin's stop hook (shutdown), each given
  * timeouts.stop: one slow plugin can't use up the shutdown budget. In layers, a plugin before the ones it
  * requires (so its hook can still hand them work), a layer at once. More than two layers share the time of two:
- * the whole shutdown has 5 s (lifecycle.ts). Errors are logged and don't block the others.
+ * the whole shutdown has 9 s (lifecycle.ts). Errors are logged and don't block the others.
  */
 export async function stopPlugins() {
   stopJobs(); // no new runs

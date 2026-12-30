@@ -186,7 +186,7 @@ test('read each time; a missing or unreadable file is no logins, and warnings ne
   assert.equal(await loginFor(url), null);
   await writeFile(file, 'https://u:one@git.example.org\nhttps://oops-tok3n@git.example.org\n', { mode: 0o600 });
   assert.equal((await loginFor(url))?.password, 'one');
-  await writeFile(file, 'https://u:two@git.example.org\n');
+  await writeFile(file, 'https://u:two@git.example.org\n'); // (keeps its mode)
   assert.equal((await loginFor(url))?.password, 'two');
   assert.ok(!lines.some((l) => l.includes('chmod')));
   await chmod(file, 0o644);
@@ -195,4 +195,14 @@ test('read each time; a missing or unreadable file is no logins, and warnings ne
   assert.equal(lines.filter((l) => l.includes('chmod 600')).length, 1, 'told once');
   assert.ok(lines.some((l) => /line 2 isn't/.test(l)));
   assert.ok(!lines.some((l) => l.includes('tok3n')));
+});
+
+test('a file its group can read is warned about too', async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, 'warn', (...a: unknown[]) => void lines.push(a.map(String).join(' ')));
+  const file = join(root, 'config', 'git-credentials');
+  await writeFile(file, 'https://u:three@git.example.org\n');
+  await chmod(file, 0o640);
+  await loginFor('https://git.example.org/a/b');
+  assert.equal(lines.filter((l) => l.includes('chmod 600')).length, 1);
 });

@@ -1,7 +1,7 @@
 import { audit } from './audit.js';
 import { enterSafeMode, safeMode } from './config.js';
-import { checkCrashes, CRASH_LIMIT, CRASH_WINDOW_MS, recordCrash, restoreCrashes } from './crashes.js';
-import { blame, blameVia, isStoppedRefusal } from './guard.js';
+import { checkCrashes, CRASH_LIMIT, CRASH_WINDOW_MS, recordCrash, recordRejection, restoreCrashes } from './crashes.js';
+import { blameVia, isStoppedRefusal } from './guard.js';
 import { shutdown } from './lifecycle.js';
 import { createLogger } from './logger.js';
 import { disablePlugin } from './repos.js';
@@ -16,15 +16,17 @@ const loggerFor = (plugin: string | undefined) => (plugin ? createLogger(plugin,
 
 /**
  * Last-resort safety net for async code outside a command's try/catch (timers, callbacks): log instead of
- * letting Node kill the process, naming the plugin responsible when there is one (guard.ts). A truly
- * uncaught exception leaves the process in an unknown state, so log it and exit; the container's restart
+ * letting Node kill the process, naming the plugin responsible when there is one (guard.ts), and count it
+ * against that plugin. A truly uncaught exception leaves the process in an unknown state, so log it and exit; the container's restart
  * policy brings the bot back. The crash is recorded first, so a plugin that keeps crashing the bot is
  * disabled at the next start (guardCrashLoop).
  */
 export function installCrashHandlers() {
-  process.on('unhandledRejection', (reason) => {
+  process.on('unhandledRejection', async (reason) => {
     if (isStoppedRefusal(reason)) return; // warned once per stop (guard.ts)
-    loggerFor(blame(reason)).error('Unhandled promise rejection', reason);
+    const blamed = blameVia(reason);
+    loggerFor(blamed?.plugin).error('Unhandled promise rejection', reason);
+    if (blamed && !safeMode) await recordRejection(blamed.plugin, blamed.via);
   });
   let crashed = false;
   process.on('uncaughtException', async (error) => {
@@ -67,13 +69,25 @@ export async function guardCrashLoop() {
         : traced === 0
           ? `all ${records.length} inferred from what it started`
           : `${traced} traced by stack frames, ${records.length - traced} inferred from what it started`;
-    const why = `Disabled plugin ${path}: it crashed the bot ${records.length} times within ${span} (${how}). Re-enable it with \`root plugins enable ${path}\` once it's fixed`;
+    const rejections = records.filter((c) => c.rejection).length;
+    const crashes = records.length - rejections;
+    const did = [
+      crashes ? `crashed the bot ${crashes} time${crashes === 1 ? '' : 's'}` : '',
+      rejections ? `left ${rejections} error${rejections === 1 ? '' : 's'} unhandled` : '',
+    ]
+      .filter(Boolean)
+      .join(' and ');
+    const why = `Disabled plugin ${path}: it ${did} within ${span} (${how}). Re-enable it with \`root plugins enable ${path}\` once it's fixed`;
     try {
       if (!(await disablePlugin(path))) {
-        log.info(`Plugin ${path} crashed the bot ${records.length} times within ${span}, but it's no longer enabled`);
+        log.info(`Plugin ${path} ${did} within ${span}, but it's no longer enabled`);
         continue;
       }
-      await audit('core', { action: 'plugin.disable', target: path, details: { by: 'crash guard', crashes: records.length, traced } });
+      await audit('core', {
+        action: 'plugin.disable',
+        target: path,
+        details: { by: 'crash guard', crashes, ...(rejections ? { rejections } : {}), traced },
+      });
     } catch (error) {
       // The database failed: keep its records, so the next start tries again.
       await restoreCrashes(records).catch(() => {});

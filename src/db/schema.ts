@@ -66,8 +66,8 @@ export type GuildsTable = {
 };
 
 /**
- * Things due at a time that must survive restarts. Today: long cooldowns (kind "cooldown"). The scheduler
- * (planned) adds kind "job", with a repeat rule and a claim column, in a later migration.
+ * Things due at a time that must survive restarts: long cooldowns (kind "cooldown", cooldown.ts), and plugins' scheduled
+ * jobs (kind "job", jobs.ts; 0005 added their columns: the repeat rule, the claim, ...).
  */
 export type TimersTable = {
   key: string;
