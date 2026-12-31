@@ -13,7 +13,7 @@ import { API_PATTERN, FLUXER_RANGE_MAX, validDeclaredRange } from './version.js'
  *     "name": "barista-plugin-whoami", "version": "1.0.0", "description": "...", "author": "...",
  *     "repository": "https://...",
  *     "barista": {
- *       "api": "0.6",            // the bot API it needs
+ *       "api": "1.0",            // the bot API it needs
  *       "fluxer": "3",           // the fluxer.js versions it works with (semver range), required
  *       "id": "whoami",          // its data identity: settings scope, store namespace (unique)
  *       "title": "Who Am I",     // display name (default: the id)
@@ -154,7 +154,7 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
     if (b[field] !== undefined && typeof b[field] !== 'string') problems.push(`"barista.${field}" must be a string`);
   }
   // Shown in the prompts root approves: checked here, so a repo can't put its own text there.
-  if (typeof b.api === 'string' && !API_PATTERN.test(b.api.trim())) problems.push('"barista.api" must be major.minor, e.g. "0.6"');
+  if (typeof b.api === 'string' && !API_PATTERN.test(b.api.trim())) problems.push('"barista.api" must be major.minor, e.g. "1.0"');
   if (typeof b.fluxer === 'string' && !validDeclaredRange(b.fluxer.trim()))
     problems.push(`"barista.fluxer" must be a semver range (e.g. "3" or "3 || 4"), at most ${FLUXER_RANGE_MAX} characters`);
   // Shown in every list line and as embed titles, and in the prompts root approves: one plain line.

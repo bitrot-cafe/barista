@@ -5,7 +5,7 @@
   "description": "Check that the bot is up. Enabled on a new bot; root can disable it (root plugins disable ping).",
   "author": "barista",
   "barista": {
-    "api": "0.6",
+    "api": "1.0",
     "fluxer": "3",
     "id": "ping",
     "title": "Ping"

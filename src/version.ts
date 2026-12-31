@@ -4,10 +4,9 @@ import { build, packageVersion } from './build.js';
 /*
  * Plugin API version: the bot's own major.minor (package.json), so the two can't drift. Plugins declare
  * the version they need in their package.json:
- *   { "barista": { "api": "0.3" } }   →  needs 0.3 or later, within the same major
- * Within a major, a minor release only adds to the API; a new major may break plugins. While on 0.x,
- * anything may change in any minor (unstable, best effort): the check still only compares majors and
- * minors, so an older 0.x plugin loads and may need updating.
+ *   { "barista": { "api": "1.0" } }   →  needs 1.0 or later, within the same major
+ * Within a major, a minor release only adds to the API; a new major may break plugins. A release
+ * candidate (1.0.0-rc1) already counts as the version it's for (1.0).
  */
 export const API_VERSION = packageVersion.split('.').slice(0, 2).join('.');
 
@@ -33,7 +32,7 @@ export function checkApiVersion(required: string | undefined, current = API_VERS
     return { status: 'incompatible', reason: 'doesn\'t declare the bot API version it was written for ("barista": { "api": "x.y" })' };
   }
   const need = parse(required);
-  if (!need) return { status: 'incompatible', reason: "doesn't declare a valid bot API version (expected major.minor, e.g. 0.6)" };
+  if (!need) return { status: 'incompatible', reason: "doesn't declare a valid bot API version (expected major.minor, e.g. 1.0)" };
   const have = parse(current)!;
   if (need.major !== have.major || need.minor > have.minor) {
     return { status: 'incompatible', reason: `needs bot API ${required}; this bot has ${current}` };

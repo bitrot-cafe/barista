@@ -6,7 +6,7 @@
   "description": "Example: reads an uploaded .txt file and posts its contents. A reference for ctx.attachments.",
   "author": "barista",
   "barista": {
-    "api": "0.6",
+    "api": "1.0",
     "fluxer": "3",
     "id": "readtext",
     "title": "Read Text"

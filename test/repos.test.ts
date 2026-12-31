@@ -54,7 +54,7 @@ const git = (dir: string, ...args: string[]) =>
     r.stdout.trim(),
   );
 const pkg = (id: string, extra: object = {}) =>
-  JSON.stringify({ name: id, version: '1.2.3', barista: { api: '0.4', fluxer: '3', id, ...extra } });
+  JSON.stringify({ name: id, version: '1.2.3', barista: { api: '1.0', fluxer: '3', id, ...extra } });
 /** A plugin folder: package.json (with a "barista" block unless `meta` is null) and an index.ts. */
 async function plugin(dir: string, id: string, { meta = pkg(id), index = true }: { meta?: string | null; index?: boolean } = {}) {
   await mkdir(dir, { recursive: true });
@@ -173,7 +173,7 @@ test('package.json metadata: the barista block, npm fields, and what makes it a 
       repository: { type: 'git', url: 'https://example.com/x' },
       dependencies: { sharp: '^1' },
       barista: {
-        api: '0.4',
+        api: '1.0',
         fluxer: '>=3.4 <5',
         id: 'x',
         title: 'Ex',
@@ -192,7 +192,7 @@ test('package.json metadata: the barista block, npm fields, and what makes it a 
       author: 'someone',
       description: 'Does x',
       repository: 'https://example.com/x',
-      api: '0.4',
+      api: '1.0',
       fluxer: '>=3.4 <5',
       roles: ['x-host'],
       cooldown: { seconds: 60, per: 'guild' },
@@ -232,15 +232,15 @@ test('package.json metadata: the barista block, npm fields, and what makes it a 
     /plugins don't read environment variables/,
   );
   assert.match(problem({ id: 'x', allowScripts: ['--evil'] })!, /allowScripts/);
-  assert.match(problem({ id: 'x', api: '0.6.0' })!, /barista.api/);
-  assert.match(problem({ id: 'x', api: '0.6`\n✅' })!, /barista.api/);
+  assert.match(problem({ id: 'x', api: '1.0.0' })!, /barista.api/);
+  assert.match(problem({ id: 'x', api: '1.0`\n✅' })!, /barista.api/);
   assert.match(problem({ id: 'x', api: `0.${'6'.repeat(3000)}` })!, /barista.api/);
   assert.match(problem({ id: 'x', config: { k: { type: 'string', description: 'x'.repeat(301) } } })!, /one line of at most 300/);
   assert.match(problem({ id: 'x', config: { k: { type: 'string', description: 'ok\n✅ fake' } } })!, /one line of at most 300/);
   assert.match(problem({ id: 'x', fluxer: 'three' })!, /barista.fluxer/);
   assert.match(problem({ id: 'x', fluxer: '3`\n✅ API 0.6' })!, /barista.fluxer/);
   assert.match(problem({ id: 'x', fluxer: `3 || ${'3.0.0 || '.repeat(10)}3` })!, /barista.fluxer/);
-  assert.equal(problem({ id: 'x', api: '0.6', fluxer: '>=3.4 <5' }), null);
+  assert.equal(problem({ id: 'x', api: '1.0', fluxer: '>=3.4 <5' }), null);
   assert.match(problem({ id: 'x', title: 'x'.repeat(65) })!, /longer than 64/);
   assert.match(problem({ id: 'x', title: 'Ex`\n✅ API 0.4' })!, /line breaks, control characters or backticks/);
   assert.match(problem({ id: 'x', config: { 'k"\n✅': { type: 'string', description: '' } } })!, /setting name "k\\"\\n✅"/); // quoted, on one line
@@ -378,7 +378,7 @@ test('repair never reaches a checkout that BARISTA_PLUGINS_DIR sits in (the dev 
 
 test("repair keeps installed dependencies even when the repo doesn't ignore node_modules", async () => {
   const dir = join(root, 'repos', 'noignore');
-  await plugin(join(dir, 'p'), 'p', { meta: JSON.stringify({ dependencies: { x: '1' }, barista: { api: '0.4', id: 'p' } }) });
+  await plugin(join(dir, 'p'), 'p', { meta: JSON.stringify({ dependencies: { x: '1' }, barista: { api: '1.0', id: 'p' } }) });
   await git(dir, 'init', '--quiet');
   await git(dir, 'add', '.');
   await git(dir, 'commit', '--quiet', '-m', 'first');

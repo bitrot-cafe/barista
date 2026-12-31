@@ -155,7 +155,7 @@ test('the plugin list and one plugin’s details: state, names, versions; an adm
   const [root, admin] = [await info(true), await info(false)];
   assert.match(root, /^First\nAbout one\nPath\n`local\/one`/);
   assert.match(root, /Dependencies\n⛔ it has dependencies but no package-lock\.json/);
-  assert.match(root, /⚠️ Plugin: \*\*0\.1\*\*/);
+  assert.match(root, /❌ Plugin: \*\*0\.1\*\*/);
   assert.match(admin, /State\n⏳ waiting · loads at the next restart · 🛡️ protected/);
   assert.match(admin, /Settings\n`key`\n\(set once it's loaded\)/);
   assert.doesNotMatch(admin, /local\/one|Dependencies|fluxer\.js/);

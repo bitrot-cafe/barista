@@ -43,7 +43,7 @@ async function plugin(name: string, { id = name, enable = true } = {}) {
   await mkdir(at, { recursive: true });
   await writeFile(
     join(at, 'package.json'),
-    JSON.stringify({ version: '1.0.0', description: `About ${name}`, barista: { api: '0.6', fluxer: '3', id } }),
+    JSON.stringify({ version: '1.0.0', description: `About ${name}`, barista: { api: '1.0', fluxer: '3', id } }),
   );
   await writeFile(
     join(at, 'index.ts'),

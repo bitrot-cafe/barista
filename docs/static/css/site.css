@@ -115,3 +115,6 @@ th, td { padding: 0.55rem 1.25rem 0.55rem 0; border-bottom: 1px solid var(--line
 .engines button[aria-pressed="true"] { background: var(--enamel); color: var(--milk); }
 :root[data-engine="docker"] [data-for="podman"], :root[data-engine="podman"] [data-for="docker"], [data-engine] .engine-name { display: none; }
 .engine-name { font-weight: 650; margin-bottom: 0; }
+
+/* Release candidate */
+.notice { margin: 0; padding: 0.6rem 1.25rem; text-align: center; font-size: 0.9375rem; background: var(--crema); color: #17211d; }

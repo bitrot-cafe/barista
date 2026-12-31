@@ -5,7 +5,7 @@
   "description": "DMs a link that adds the bot to a server. Not enabled by default; root can enable it (root plugins enable invite).",
   "author": "barista",
   "barista": {
-    "api": "0.6",
+    "api": "1.0",
     "fluxer": "3",
     "id": "invite",
     "title": "Invite"

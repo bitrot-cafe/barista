@@ -52,7 +52,7 @@ async function plugin(name: string, extra: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
   const config = { words: { type: 'string', description: 'x', default: '' } };
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ barista: { api: '0.6', fluxer: '3', id: name, config, ...extra } }));
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ barista: { api: '1.0', fluxer: '3', id: name, config, ...extra } }));
   await writeFile(
     join(dir, 'index.ts'),
     `export default () => ({ commands: [{ name: '${name}', description: 'x', run: async () => {} }] });\n`,
@@ -208,7 +208,7 @@ test('start still waits for dependencies root hasn’t approved', async () => {
   const dir = join(root, 'local', 'eps');
   await writeFile(
     join(dir, 'package.json'),
-    JSON.stringify({ dependencies: { tiny: '^1' }, barista: { api: '0.6', fluxer: '3', id: 'eps' } }),
+    JSON.stringify({ dependencies: { tiny: '^1' }, barista: { api: '1.0', fluxer: '3', id: 'eps' } }),
   );
   await writeFile(
     join(dir, 'package-lock.json'),

@@ -42,7 +42,7 @@ const g = globalThis as any;
 async function plugin(name: string, id: string, command = name, config: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '0.6', fluxer: '3', id, config } }));
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '1.0', fluxer: '3', id, config } }));
   await writeFile(
     join(dir, 'index.ts'),
     `export default (bot) => { ((globalThis as any).ids ??= {})['${name}'] = bot.id; return { commands: [{ name: '${command}', description: 'x', run: async () => {} }] }; };\n`,
@@ -211,7 +211,7 @@ test('enable --id refused by a command clash leaves no id behind', async () => {
 
 test('the update prompt flags a plugin whose declared id changes', async () => {
   const metaOf = (id: string) => {
-    const parsed = parseMeta(JSON.stringify({ version: '1.0.0', barista: { api: '0.6', fluxer: '3', id } }));
+    const parsed = parseMeta(JSON.stringify({ version: '1.0.0', barista: { api: '1.0', fluxer: '3', id } }));
     assert.ok(parsed && 'meta' in parsed);
     return parsed.meta;
   };

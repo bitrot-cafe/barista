@@ -348,7 +348,7 @@ test('deleting your own data: the entry about it does not name you again', async
 test('!root data plugin: refused while it is enabled, stopped included; then only its own data goes', async () => {
   const at_ = join(dir, 'local', 'shop');
   await mkdir(at_, { recursive: true });
-  await writeFile(join(at_, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '0.6', fluxer: '3', id: 'shop' } }));
+  await writeFile(join(at_, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '1.0', fluxer: '3', id: 'shop' } }));
   await writeFile(join(at_, 'index.ts'), 'export default () => ({ commands: [] });\n');
   await createStore('shop').set('stock', 1);
   await createStore('shop2').set('stock', 1);

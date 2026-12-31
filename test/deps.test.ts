@@ -75,7 +75,7 @@ test('lockfile: direct dependencies, production package count, and which install
 test('dependency state: none, no lockfile, waiting for approval, approved (install), installed', async () => {
   const dir = join(root, 'p');
   await mkdir(dir, { recursive: true });
-  const pkg = JSON.stringify({ dependencies: { sharp: '^0.35.5' }, barista: { id: 'p', api: '0.4', allowScripts: ['sharp'] } });
+  const pkg = JSON.stringify({ dependencies: { sharp: '^0.35.5' }, barista: { id: 'p', api: '1.0', allowScripts: ['sharp'] } });
   const folder = () => {
     const parsed = parseMeta(pkg);
     assert.ok(parsed && 'meta' in parsed);

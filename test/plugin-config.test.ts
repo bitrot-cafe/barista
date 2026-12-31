@@ -33,12 +33,12 @@ after(async () => {
 
 const client = {} as Client;
 const metaOf = (barista: object, extra: object = {}) => {
-  const parsed = parseMeta(JSON.stringify({ version: '1.2.0', ...extra, barista: { api: '0.6', fluxer: '3', ...barista } }));
+  const parsed = parseMeta(JSON.stringify({ version: '1.2.0', ...extra, barista: { api: '1.0', fluxer: '3', ...barista } }));
   assert.ok(parsed && 'meta' in parsed, JSON.stringify(parsed));
   return parsed.meta;
 };
 const problemOf = (barista: object) => {
-  const parsed = parseMeta(JSON.stringify({ barista: { api: '0.6', fluxer: '3', id: 'x', ...barista } }));
+  const parsed = parseMeta(JSON.stringify({ barista: { api: '1.0', fluxer: '3', id: 'x', ...barista } }));
   assert.ok(parsed && 'problem' in parsed);
   return parsed.problem;
 };
@@ -60,7 +60,7 @@ const QUOTES = { id: 'quotes', title: 'Quotes', config: { channel: { type: 'id',
 async function plugin(id: string, barista: object) {
   const dir = join(root, 'local', id);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '0.6', fluxer: '3', id, ...barista } }));
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', barista: { api: '1.0', fluxer: '3', id, ...barista } }));
   await writeFile(
     join(dir, 'index.ts'),
     `export default () => ({ commands: [{ name: '${id}', description: 'x', run: async () => {} }] });\n`,
@@ -267,7 +267,7 @@ test('an unwritable config folder: a warning for a plugin that can do without it
 });
 
 test('review: version must be one line of version characters; every template line is a comment, a key or blank', () => {
-  const bad = parseMeta(JSON.stringify({ version: '1.0\nb: "pinned"\n# ', barista: { api: '0.6', fluxer: '3', id: 'v' } }));
+  const bad = parseMeta(JSON.stringify({ version: '1.0\nb: "pinned"\n# ', barista: { api: '1.0', fluxer: '3', id: 'v' } }));
   assert.ok(bad && 'problem' in bad);
   assert.match(bad.problem, /"version" must be a version number/);
   for (const line of template(metaOf(NOWPLAYING), '!').split('\n')) assert.match(line, /^(#.*|[a-z0-9_]+: ""|)$/, JSON.stringify(line));

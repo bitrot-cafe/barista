@@ -45,7 +45,7 @@ Do this as your own user, without `sudo`. The files stay yours.
 ```yaml
 services:
   bot:
-    image: ghcr.io/bitrot-cafe/barista:latest # better: pin a release
+    image: ghcr.io/bitrot-cafe/barista:1.0.0-rc1
     environment:
       BARISTA_TOKEN_FILE: /run/secrets/bot_token
       # BARISTA_INSTANCE: chat.example.com    # your own instance, if not fluxer.app
@@ -67,7 +67,7 @@ services:
 services:
   bot:
     userns_mode: keep-id:uid=1000,gid=1000   # the bot's files belong to you
-    image: ghcr.io/bitrot-cafe/barista:latest # better: pin a release
+    image: ghcr.io/bitrot-cafe/barista:1.0.0-rc1
     environment:
       BARISTA_TOKEN_FILE: /run/secrets/bot_token
       # BARISTA_INSTANCE: chat.example.com    # your own instance, if not fluxer.app

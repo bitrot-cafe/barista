@@ -39,7 +39,7 @@ const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 async function plugin(name: string, source: string, extra: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
-  const pkg = JSON.stringify({ version: '1.0.0', ...extra, barista: { api: '0.6', fluxer: '3', id: name } });
+  const pkg = JSON.stringify({ version: '1.0.0', ...extra, barista: { api: '1.0', fluxer: '3', id: name } });
   await writeFile(join(dir, 'package.json'), pkg);
   await writeFile(join(dir, 'index.ts'), source);
   const parsed = parseMeta(pkg);

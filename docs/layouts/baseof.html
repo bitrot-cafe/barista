@@ -23,7 +23,8 @@
     </nav>
   </div>
 </header>
-{{ block "main" . }}{{ end }}
+{{ with site.Params.notice }}<p class="notice">{{ . }}</p>
+{{ end }}{{ block "main" . }}{{ end }}
 <footer class="foot">
   <div class="wrap">
     <p>Barista is free software, licensed under the <a href="{{ site.Params.repo }}/blob/main/LICENSE">GPL-3.0</a>.</p>

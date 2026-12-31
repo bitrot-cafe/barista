@@ -13,5 +13,7 @@ markup:
     startLevel: 2
     endLevel: 2
 params:
+  # Shown at the top of every page. Remove it at 1.0, and set the image tags in content/ to the release.
+  notice: 1.0.0-rc1 is a release candidate. The full documentation comes with 1.0.
   repo: https://github.com/bitrot-cafe/barista
   plugins: https://github.com/bitrot-cafe/barista-plugins

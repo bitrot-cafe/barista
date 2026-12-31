@@ -34,7 +34,7 @@ const client = {} as Client;
 async function plugin(name: string, command: string, source?: string, barista: object = {}) {
   const dir = join(root, 'local', name);
   await mkdir(dir, { recursive: true });
-  const pkg = JSON.stringify({ barista: { api: '0.4', fluxer: '3', id: name, ...barista } });
+  const pkg = JSON.stringify({ barista: { api: '1.0', fluxer: '3', id: name, ...barista } });
   await writeFile(join(dir, 'package.json'), pkg);
   await writeFile(
     join(dir, 'index.ts'),
@@ -155,7 +155,7 @@ test('timeouts: a slow load is refused (until restart), a slow setup is not wait
 test('a symlinked plugin folder is matched by its real path too', async () => {
   const real = join(root, 'elsewhere', 'linked');
   await mkdir(real, { recursive: true });
-  const pkg = JSON.stringify({ barista: { api: '0.4', fluxer: '3', id: 'linked' } });
+  const pkg = JSON.stringify({ barista: { api: '1.0', fluxer: '3', id: 'linked' } });
   await writeFile(join(real, 'package.json'), pkg);
   await writeFile(join(real, 'index.ts'), 'export default () => ({ commands: [] });\n');
   await symlink(real, join(root, 'local', 'linked'));

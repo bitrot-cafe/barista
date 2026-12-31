@@ -20,7 +20,7 @@ name: barista
 
 services:
   bot:
-    image: ghcr.io/bitrot-cafe/barista:0.14.0 # pin a release tag; bump to upgrade
+    image: ghcr.io/bitrot-cafe/barista:1.0.0-rc1 # pin a release tag; bump to upgrade
     env_file: .env
     environment:
       BARISTA_PLUGINS_DIR: /app/plugins

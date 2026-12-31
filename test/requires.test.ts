@@ -61,7 +61,7 @@ async function write(name: string, { id = name, version = '1.0.0', requires, bod
   await mkdir(dir, { recursive: true });
   await writeFile(
     join(dir, 'package.json'),
-    JSON.stringify({ version, barista: { api: '0.9', fluxer: '3', id, ...(requires ? { requires } : {}) } }),
+    JSON.stringify({ version, barista: { api: '1.0', fluxer: '3', id, ...(requires ? { requires } : {}) } }),
   );
   await writeFile(
     join(dir, 'index.ts'),
@@ -127,7 +127,7 @@ async function run(command: 'root' | 'admin', names: string[], options: Record<s
 }
 
 test('package.json: requires maps ids to ranges; anything else is a problem', () => {
-  const meta = (requires: unknown) => parseMeta(JSON.stringify({ barista: { api: '0.9', fluxer: '3', id: 'me', requires } })) as any;
+  const meta = (requires: unknown) => parseMeta(JSON.stringify({ barista: { api: '1.0', fluxer: '3', id: 'me', requires } })) as any;
   assert.deepEqual(meta({ economy: '^1.2' }).meta.requires, { economy: '^1.2' });
   assert.equal(meta({}).meta.requires, undefined);
   for (const bad of [
