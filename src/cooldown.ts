@@ -42,7 +42,7 @@ export function parseCooldown(raw: unknown): Cooldown {
 export const limitsOf = (c: Cooldown): CooldownLimit[] =>
   (Array.isArray(c) ? c : [typeof c === 'number' ? { seconds: c, per: 'user' as const } : c]).filter((l) => l.seconds > 0);
 
-const until = new Map<string, number>(); // bucket → ms
+const until = new Map<string, { t: number; owner: string }>(); // bucket → ms, and the command's plugin (its path) or 'core'
 const warned = new Map<string, Map<string, number>>(); // bucket → user → ms (told until then)
 let lastSweep = 0;
 
@@ -74,7 +74,7 @@ export function takeCooldown(
   if (!limits.length) return { ok: true, ...NOTHING };
   if (now - lastSweep > 60_000) {
     lastSweep = now;
-    for (const [k, t] of until) if (t <= now) until.delete(k);
+    for (const [k, { t }] of until) if (t <= now) until.delete(k);
     for (const [bucket, users] of warned) {
       for (const [user, t] of users) if (t <= now) users.delete(user);
       if (!users.size) warned.delete(bucket);
@@ -83,7 +83,7 @@ export function takeCooldown(
   const buckets = limits.map((limit) => ({ limit, key: bucketOf(limit, command.name, who.userId, who.guildId) }));
   let worst: { left: number; per: CooldownLimit['per']; key: string } | null = null;
   for (const { limit, key } of buckets) {
-    const left = (until.get(key) ?? 0) - now;
+    const left = (until.get(key)?.t ?? 0) - now;
     if (left > 0 && (!worst || left > worst.left)) worst = { left, per: limit.per, key };
   }
   if (worst) {
@@ -100,7 +100,8 @@ export function takeCooldown(
     if (t > (byKey.get(key)?.t ?? 0)) byKey.set(key, { limit, key, t });
   }
   const reserved = [...byKey.values()];
-  for (const r of reserved) until.set(r.key, r.t);
+  const owner = command.origin ?? 'core';
+  for (const r of reserved) until.set(r.key, { t: r.t, owner });
   let settled = false;
   return {
     ok: true,
@@ -108,14 +109,9 @@ export function takeCooldown(
       if (settled) return;
       settled = true;
       for (const { limit, key, t } of reserved) {
-        if (limit.seconds > PERSIST_OVER_S)
-          persist(
-            key,
-            t,
-            command.origin ?? 'core',
-            limit.per === 'guild' ? (who.guildId ?? '') : '',
-            key.startsWith('u:') ? who.userId : '',
-          );
+        // Not one dropped while the command ran (dropCooldowns): that would store it again.
+        if (limit.seconds > PERSIST_OVER_S && until.get(key)?.t === t)
+          persist(key, t, owner, limit.per === 'guild' ? (who.guildId ?? '') : '', key.startsWith('u:') ? who.userId : '');
       }
     },
     release() {
@@ -124,7 +120,7 @@ export function takeCooldown(
       // Only undo our own reservation (nothing else can have taken these buckets while they were reserved),
       // and forget who was told to wait for it: that wait no longer applies.
       for (const { key, t } of reserved) {
-        if (until.get(key) === t) {
+        if (until.get(key)?.t === t) {
           until.delete(key);
           warned.delete(key);
         }
@@ -155,9 +151,25 @@ function persist(key: string, t: number, owner: string, guildId: string, userId:
 export async function loadCooldowns(now = Date.now()) {
   const nowIso = new Date(now).toISOString();
   await db().deleteFrom('timers').where('kind', '=', 'cooldown').where('due_at', '<=', nowIso).execute();
-  for (const row of await db().selectFrom('timers').select(['key', 'due_at']).where('kind', '=', 'cooldown').execute()) {
-    until.set(row.key.slice('cooldown:'.length), Date.parse(row.due_at));
+  for (const row of await db().selectFrom('timers').select(['key', 'due_at', 'owner']).where('kind', '=', 'cooldown').execute()) {
+    until.set(row.key.slice('cooldown:'.length), { t: Date.parse(row.due_at), owner: row.owner });
   }
+}
+
+/** Forget a user's, a guild's or a plugin's (by its paths) cooldowns in memory. The stored ones are data.ts's to delete. */
+export function dropCooldowns(of: { userId: string } | { guildId: string } | { owners: string[] }) {
+  const mine = (key: string, owner: string) => {
+    if ('userId' in of) return key.startsWith(`u:${of.userId}:`);
+    if ('guildId' in of) return key.startsWith(`g:${of.guildId}:`);
+    return of.owners.includes(owner);
+  };
+  for (const [key, { owner }] of until) {
+    if (!mine(key, owner)) continue;
+    until.delete(key);
+    warned.delete(key);
+  }
+  // A shared cooldown stays, but not that this user was told of it.
+  if ('userId' in of) for (const users of warned.values()) users.delete(of.userId);
 }
 
 /** Drop expired stored cooldowns now and then (the in-memory ones are swept as they're checked). */

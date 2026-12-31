@@ -16,6 +16,7 @@ const { migrations } = await import('../src/db/migrations/index.js');
 const { BY_COLUMNS, DATA_TABLES } = await import('../src/db/schema.js');
 const { deleteGuildData, deletePluginData, deleteUserData, guildData, userData } = await import('../src/data.js');
 const { dataGroup } = await import('../src/data-command.js');
+const { resetCooldowns, takeCooldown } = await import('../src/cooldown.js');
 const { audit, recentAudit } = await import('../src/audit.js');
 const { createStore } = await import('../src/store.js');
 const { loadRules, rulesIn, setRule, switchedOff, switchPlugin } = await import('../src/rules.js');
@@ -243,6 +244,51 @@ test('a failed deletion changes nothing, in the database or in memory', async ()
   }
   assert.deepEqual(await dump(), before);
   assert.ok(rulesIn(GUILD).some((r) => r.principal.id === ALICE));
+});
+
+test('deleting a user, a guild or a plugin ends its cooldowns in memory too, and only its own', async () => {
+  resetCooldowns();
+  const OTHER = '200000000000000002';
+  const cmd = (name: string, origin: string) => ({ name, origin });
+  const own = cmd('daily', 'local/games');
+  const raid = cmd('raid', 'local/games');
+  const buy = cmd('buy', 'local/shop');
+  const perGuild = { seconds: 50, per: 'guild' } as const;
+  const perBot = { seconds: 50, per: 'bot' } as const;
+  const take = (userId: string, guildId: string, c: typeof own, limit: Parameters<typeof takeCooldown>[2]) =>
+    takeCooldown({ userId, guildId }, c, limit);
+  for (const id of [ALICE, BOB]) assert.ok(take(id, GUILD, own, 50).ok);
+  for (const g of [GUILD, OTHER]) assert.ok(take(BOB, g, raid, perGuild).ok);
+  assert.ok(take(BOB, GUILD, buy, perBot).ok);
+  const told = take(ALICE, GUILD, buy, perBot);
+  assert.ok(!told.ok && told.warn);
+
+  await deleteUserData(ALICE);
+  assert.ok(take(ALICE, GUILD, own, 50).ok);
+  assert.ok(!take(BOB, GUILD, own, 50).ok);
+  const again = take(ALICE, GUILD, buy, perBot);
+  assert.ok(!again.ok && again.warn, 'a shared one stays, but not that they were told of it');
+
+  await deleteGuildData(GUILD);
+  assert.ok(take(BOB, GUILD, raid, perGuild).ok);
+  assert.ok(!take(BOB, OTHER, raid, perGuild).ok);
+
+  await approve('local/shop', 'h', 'x (1)'); // the path the id was used at
+  await deletePluginData('shop');
+  assert.ok(take(BOB, GUILD, buy, perBot).ok);
+  assert.ok(!take(BOB, OTHER, raid, perGuild).ok);
+  resetCooldowns();
+});
+
+test("a command still running when its user's data is deleted doesn't store its cooldown again", async () => {
+  resetCooldowns();
+  const use = takeCooldown({ userId: ALICE }, { name: 'daily', origin: 'local/games' }, 86_400);
+  assert.ok(use.ok);
+  await deleteUserData(ALICE);
+  use.commit();
+  await new Promise((r) => setTimeout(r, 50)); // a write would be fire-and-forget
+  assert.deepEqual(await naming(ALICE), []);
+  resetCooldowns();
 });
 
 /** Run `!root data <name>`; the prompt is answered with `answer`. */

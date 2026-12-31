@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { type Expression, type SqlBool, sql } from 'kysely';
 import { isId } from './checks.js';
 import { configDir } from './config.js';
+import { dropCooldowns } from './cooldown.js';
 import { type Db, db } from './db/index.js';
 import { BY_COLUMNS, type Database, NONE } from './db/schema.js';
 import { dropJobs } from './jobs.js';
@@ -12,8 +13,8 @@ import { forgetGuildSettings, forgetStored } from './settings.js';
 
 /*
  * What the database holds about a user, under a plugin's id, or for a guild: counting it, and deleting it (`!root data`,
- * data-command.ts). The database goes first, in one transaction; memory (rules, settings) follows once it's committed.
- * Jobs are the exception: they leave memory first, so none starts, and is stored again, in between.
+ * data-command.ts). The database goes first, in one transaction; memory (rules, settings, cooldowns) follows once it's
+ * committed. Jobs are the exception: they leave memory first, so none starts, and is stored again, in between.
  */
 
 /** What stands where a deleted user's name was. Never null: that means the bot did it. */
@@ -158,6 +159,7 @@ export async function deleteUserData(userId: string) {
           };
         }),
     );
+    dropCooldowns({ userId });
     return { ...gone, running: jobs.running };
   } catch (error) {
     await jobs.restore();
@@ -225,6 +227,7 @@ export async function deletePluginData(id: string) {
         }),
     );
     forgetStored(id);
+    dropCooldowns({ owners: paths });
     return gone;
   } catch (error) {
     await jobs.restore();
@@ -278,6 +281,7 @@ export async function deleteGuildData(guildId: string) {
         }),
     );
     forgetGuildSettings(guildId);
+    dropCooldowns({ guildId });
     return { ...gone, running: jobs.running };
   } catch (error) {
     await jobs.restore();
