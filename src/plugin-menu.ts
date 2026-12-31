@@ -3,6 +3,7 @@ import { card, type Card } from './card.js';
 import { safeMode } from './config.js';
 import { Engine } from './menu.js';
 import { checkAccess } from './permissions.js';
+import { pageHint } from './paginate.js';
 import type { CommandContext, MenuButton } from './plugin.js';
 import { infoEmbed } from './plugin-info.js';
 import { type Entry, entriesOf, listTitle, safeModeLine, sections } from './plugin-list.js';
@@ -153,7 +154,7 @@ export async function pluginMenu(ctx: CommandContext) {
           );
           return card('plain', [safeModeLine(), ...lines], {
             title: listTitle(entries),
-            footer: `🛡️ protected: root only${more}${pages > 1 ? `\npage ${page + 1}/${pages}` : ''}`,
+            footer: `🛡️ protected: root only${more}\n${pageHint(page, pages, false)}`,
           });
         },
       });

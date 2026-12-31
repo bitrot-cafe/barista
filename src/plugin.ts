@@ -480,11 +480,6 @@ export type { Logger };
 /** Core helpers handed to a plugin's factory. One object per plugin: config, store and log are its own. */
 export type BotAPI = {
   /**
-   * The plugin API version this bot implements: the bot's own "major.minor". Declare what your plugin
-   * needs in its package.json, `"barista": { "api": "0.6" }`: same major, and at most this minor.
-   */
-  apiVersion: string;
-  /**
    * The id this plugin runs under: what its package.json declares, unless root gave it another
    * (`!root plugins id`). Name it in messages ("`!admin config set ${bot.id} …`", "config/${bot.id}.yaml")
    * rather than hard-coding the declared one.

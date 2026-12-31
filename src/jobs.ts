@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Client } from '@fluxerjs/core';
 import { Cron } from 'croner';
 import { isId } from './checks.js';
+import { humanDuration } from './cooldown.js';
 import { coreSettings } from './core-settings.js';
 import { db } from './db/index.js';
 import { type PluginLoad, runAs, runSignal } from './guard.js';
@@ -11,6 +12,7 @@ import type { Job, JobHandler, JobInfo, JobOptions } from './plugin.js';
 import type { Json } from './store.js';
 import { offIn } from './rules.js';
 import { timeZoneName } from './settings.js';
+import { plural } from './text.js';
 
 /*
  * Scheduled jobs: handlers are code (a plugin's `jobs`), jobs are data (`timers` rows, kind 'job', owned by the
@@ -95,8 +97,13 @@ const statsOf = (id: string) => {
 };
 const rowKeyOf = (owner: string, key: string) => `job:${owner}:${key}`;
 const repeatText = (r: Repeat) => (!r ? '' : 'every' in r ? `every:${r.every}` : `cron:${r.cron}`);
-const parseRepeat = (text: string): Repeat =>
-  text.startsWith('every:') ? { every: Number(text.slice(6)) } : text.startsWith('cron:') ? { cron: text.slice(5) } : null;
+/** An interval or cron that doesn't parse is found out by nextSlot, and the job is kept as broken. */
+function parseRepeat(text: string): Repeat {
+  if (!text) return null;
+  if (text.startsWith('every:')) return { every: Number(text.slice(6)) };
+  if (text.startsWith('cron:')) return { cron: text.slice(5) };
+  throw new Error(`"${text}" isn't a repeat`);
+}
 
 /** A cron expression's schedule in a time zone. Five fields (or a nickname such as @daily). */
 const cronOf = (expression: string, timezone: string) => new Cron(expression, { timezone, paused: true, mode: '5-part' });
@@ -149,11 +156,12 @@ export async function loadJobs(now = Date.now()) {
   for (const row of rows) {
     let options: Stored;
     let payload: Json;
+    let repeat: Repeat;
     try {
       options = JSON.parse(row.options) as Stored;
       payload = JSON.parse(row.payload) as Json;
       if (!options || (options.ifInterrupted !== 'rerun' && options.ifInterrupted !== 'skip')) throw new Error('bad options');
-      parseRepeat(row.repeat);
+      repeat = parseRepeat(row.repeat);
       if (Number.isNaN(Date.parse(row.due_at))) throw new Error('bad due time');
     } catch (error) {
       log.warn(`Skipped stored job ${row.key} of ${row.owner}: it doesn't read back`, { error: String(error) });
@@ -167,7 +175,7 @@ export async function loadJobs(now = Date.now()) {
       guildId: row.guild_id,
       userId: row.user_id,
       due: Date.parse(row.due_at),
-      repeat: parseRepeat(row.repeat),
+      repeat,
       options,
       payload,
       attempts: row.attempts,
@@ -251,7 +259,7 @@ export function jobsReady(id: string, botClient: Client) {
   if (orphans.length)
     once(owner, 'orphan', () =>
       owner.log.warn(
-        `${orphans.length} job(s) have no handler in this version and wait: ${orphans
+        `${plural(orphans.length, 'job')} waiting, with no handler in this version: ${orphans
           .slice(0, 5)
           .map((e) => `\`${e.key}\` (${e.name})`)
           .join(', ')}${orphans.length > 5 ? ', …' : ''}`,
@@ -261,7 +269,7 @@ export function jobsReady(id: string, botClient: Client) {
   if (gaveUp.length)
     once(owner, 'gaveUp', () =>
       owner.log.warn(
-        `Gave up on ${gaveUp.length} job(s) cut off ${MAX_INTERRUPTED} times (did they take the bot down?): ${gaveUp
+        `Gave up on ${plural(gaveUp.length, 'job')} cut off ${MAX_INTERRUPTED} times (did they take the bot down?): ${gaveUp
           .slice(0, 5)
           .map((e) => `\`${e.key}\` (${e.name})`)
           .join(', ')}`,
@@ -356,7 +364,7 @@ function pump(owner: Owner) {
 
 function flushSkips(owner: Owner) {
   if (!owner.skipBatch) return;
-  owner.log.notice(`Skipped ${owner.skipBatch} job(s) that were too late (their maxLate)`);
+  owner.log.notice(`Skipped ${plural(owner.skipBatch, 'job')}: too late (maxLate)`);
   owner.skipBatch = 0;
 }
 
@@ -499,7 +507,7 @@ export function jobsFor(id: string, path: string) {
         if (!zone) throw new Error(`"${o.timezone}" isn't a time zone`);
         timezone = zone;
       }
-      if (o.guildId !== undefined && o.guildId !== null && !/^\d+$/.test(o.guildId)) throw new Error('`guildId` must be an ID');
+      if (o.guildId !== undefined && o.guildId !== null && !isId(o.guildId)) throw new Error('`guildId` must be an ID');
       if (o.userId !== undefined && o.userId !== null && !isId(o.userId)) throw new Error('`userId` must be an ID');
       const serialized = JSON.stringify(o.payload ?? null);
       if (serialized === undefined) throw new Error('`payload` must be JSON');
@@ -676,6 +684,9 @@ export function jobsSummary() {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** "every 1d", "every 90s". */
+const everyText = (ms: number) => `every ${ms % 60_000 ? `${ms / 1000}s` : humanDuration(ms / 1000)}`;
+
 /** One plugin's jobs, soonest first, for the admin list (never their payloads). */
 export function jobsOf(id: string) {
   const owner = owners.get(id);
@@ -686,7 +697,7 @@ export function jobsOf(id: string) {
       key: e.key,
       name: e.name,
       due: e.due,
-      repeat: e.repeat ? ('every' in e.repeat ? `every ${e.repeat.every / 1000}s` : `cron \`${e.repeat.cron}\` (${zoneOf(e)})`) : null,
+      repeat: e.repeat ? ('every' in e.repeat ? everyText(e.repeat.every) : `cron \`${e.repeat.cron}\` (${zoneOf(e)})`) : null,
       state: e.state,
       runningSince: e.runningSince,
       noHandler: owner ? !owner.handlers[e.name] : false,

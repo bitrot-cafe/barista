@@ -236,7 +236,7 @@ test('store: listUsers reads one key from every user, in this guild only, never 
   await assert.rejects(a.guild(GUILD).user(U1).listUsers(), /already narrowed to one user/);
 });
 
-test('audit log: written, read newest first, per guild; a failed write never throws', async () => {
+test('audit log: written, read newest first, with its guild; a failed write never throws', async () => {
   const { audit, recentAudit } = await import('../../src/audit.js');
   await audit('admin', { action: 'setting.set', actor: { id: '1', username: 'yalc' }, target: 'core.status', details: { value: 'hi' } });
   await new Promise((r) => setTimeout(r, 5));
@@ -248,12 +248,11 @@ test('audit log: written, read newest first, per guild; a failed write never thr
   );
   assert.deepEqual(JSON.parse(all[1]!.details), { value: 'hi' });
   assert.deepEqual(
-    (await recentAudit({ guildId: GUILD })).map((r) => r.source),
-    ['modlog'],
-  );
-  assert.deepEqual(
-    (await recentAudit({ guildId: '' })).map((r) => r.source),
-    ['admin'],
+    all.map((r) => [r.source, r.guild_id]),
+    [
+      ['modlog', GUILD],
+      ['admin', ''],
+    ],
   );
   setDb(null); // no database: the write fails, is logged, and doesn't throw
   await audit('admin', { action: 'x' });

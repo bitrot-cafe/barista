@@ -1,6 +1,7 @@
 import { Events, type Client } from '@fluxerjs/core';
 import { db } from './db/index.js';
 import { createLogger } from './logger.js';
+import { plural } from './text.js';
 
 /*
  * Which guilds the bot is in, and since when; and which it left. Per-guild data belonging to a guild the
@@ -75,11 +76,11 @@ export async function syncGuilds(current: GuildLike[]) {
   const gone = stored.map((r) => r.guild_id).filter((id) => !ids.has(id));
   if (!gone.length) return [];
   if (!current.length) {
-    log.warn(`The guild list was empty at startup while ${gone.length} guild(s) are recorded; not marking them as left`);
+    log.warn(`The guild list was empty at startup while ${plural(gone.length, 'guild')} should be there; not marking them as left`);
     return [];
   }
   for (const id of gone) await left(id);
-  log.notice(`Removed from ${gone.length} guild(s) while offline`, { guilds: gone });
+  log.notice(`Removed from ${plural(gone.length, 'guild')} while offline`, { guilds: gone });
   return gone;
 }
 

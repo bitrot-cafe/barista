@@ -581,7 +581,7 @@ export default plugin;
 ### Plugin API versions
 
 The plugin API (the `bot` object and the plugin format) is versioned with the bot itself: its version is
-the bot's `major.minor`, currently **0.13** (`src/version.ts` reads it from `package.json`). From 1.0 on,
+the bot's `major.minor`, currently **0.14** (`src/version.ts` reads it from `package.json`). From 1.0 on,
 a minor release only adds to the API and a new major may break plugins. **While the bot is on 0.x,
 anything can change in any minor release**: plugins are best effort and may need updating. 0.4 changed
 the plugin format (metadata moved into package.json), so 0.3 plugins don't load until updated. 0.5
@@ -591,7 +591,7 @@ replaced `bot.limits` with `bot.resolveLimit`, and took the bot-set `origin` and
 typed options (`options`, `ctx.options`, `bot.command`). 0.7 added menus (`ctx.menu` and the one-step
 versions, `bot.onReactions`, `bot.sameEmoji`) and made `ctx.signal` belong to its run. 0.8 added scheduled jobs (`jobs` on a plugin, `bot.jobs`), `store.listUsers` and the
 `timezone` setting type. 0.9 added plugins using other plugins (`requires`, `exports`, `bot.plugin`) and
-`bot.isEnabledIn`. 0.13 added `userId` to scheduled jobs.
+`bot.isEnabledIn`. 0.13 added `userId` to scheduled jobs. 0.14 dropped `bot.apiVersion`.
 
 **fluxer.js is a second version, declared separately.** The bot's version covers what the bot owns: the
 context's fields and functions, `bot.*`, the package.json fields, settings and storage. The objects plugins

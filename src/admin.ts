@@ -1,11 +1,10 @@
-import { EmbedBuilder } from '@fluxerjs/core';
 import { recorder, sourceLabel, who, withEmbeds } from './admin-util.js';
 import { card, sentence } from './card.js';
-import { clip, code, plain } from './text.js';
+import { clip, code, plain, plural } from './text.js';
 import { recentAudit } from './audit.js';
 import { jobsOf, jobsSummary } from './jobs.js';
 import { createLogger } from './logger.js';
-import { chunk, paginate } from './paginate.js';
+import { chunk, pageHint, paginate } from './paginate.js';
 import type { Command } from './plugin.js';
 import { plugins, type Module } from './registry.js';
 import { checkRootOnly, pluginsGroup } from './operate.js';
@@ -87,7 +86,7 @@ const config: Command = {
         return [
           `${missing.length ? '⚠️ ' : ''}${label(s)}`,
           notLoaded(s) ? 'not loaded' : '',
-          `${count} setting${count === 1 ? '' : 's'}`,
+          plural(count, 'setting'),
           missing.length ? `missing: ${missing.map((k) => `\`${k}\``).join(', ')}` : '',
         ]
           .filter(Boolean)
@@ -96,7 +95,7 @@ const config: Command = {
       if (without.length) lines.push(`**Plugins without settings**\n${without.map((s) => `- ${label(s)}`).join('\n')}`);
       return ctx.reply(
         card('plain', lines.join('\n\n'), {
-          title: `Settings: ${all.length} scope${all.length === 1 ? '' : 's'}`,
+          title: `Settings: ${plural(all.length, 'scope')}`,
           footer: `${all.some((x) => prot.has(x)) ? '🛡️ protected: root only · ' : ''}${ctx.prefix}admin config <scope> for details`,
         }),
       );
@@ -124,7 +123,7 @@ const config: Command = {
       return `${s.missing ? '⚠️ ' : ''}**${s.key}** · ${value} · ${tags}\n*${plain(s.def.description)}*`;
     });
     const notes = [
-      missing ? `⚠️ ${missing} required setting${missing === 1 ? '' : 's'} not set` : '',
+      missing ? `⚠️ ${plural(missing, 'required setting')} not set` : '',
       notLoaded(scope) ? `Not loaded: \`${ctx.prefix}admin plugins start ${scope}\` loads it once its required settings are set.` : '',
       prot.has(scope) ? '🛡️ Protected: only bot root can change these.' : '',
       settings.length ? '' : 'This scope has no settings.',
@@ -132,12 +131,10 @@ const config: Command = {
     // The notes on every page: they're about the whole scope.
     const pages = chunk(blocks, 10);
     return paginate(ctx, pages.length, (page, reactions) => {
-      const paging =
-        pages.length > 1 ? `\n${reactions ? '⬅️ previous · ➡️ next (' : ''}page ${page + 1}/${pages.length}${reactions ? ')' : ''}` : '';
       return card('plain', [...notes, ...pages[page]!].join('\n\n'), {
         title: scope === 'core' ? heading : `Settings: ${heading}`,
-        footer: `${ctx.prefix}admin config set ${scope} <key> <value> · ${ctx.prefix}admin config unset ${scope} <key>${paging}`,
-      }).embeds[0]!;
+        footer: `${ctx.prefix}admin config set ${scope} <key> <value> · ${ctx.prefix}admin config unset ${scope} <key>\n${pageHint(page, pages.length, reactions)}`,
+      });
     });
   },
   subcommands: [
@@ -219,7 +216,7 @@ const auditCmd: Command = {
   run: async (ctx) => {
     const [n = '1'] = ctx.args;
     if (!/^\d+$/.test(n)) return ctx.usage();
-    const rows = await recentAudit({ limit: 100 });
+    const rows = await recentAudit();
     if (!rows.length) return ctx.reply(card('plain', 'The audit log is empty.'));
     const blocks = rows.map((r) => {
       const by = r.actor ? plain(r.actor, 100) : 'the bot';
@@ -233,13 +230,8 @@ const auditCmd: Command = {
       (page, reactions) =>
         card('plain', pages[page]!.join('\n\n'), {
           title: 'Audit log',
-          footer:
-            pages.length < 2
-              ? undefined
-              : reactions
-                ? `⬅️ previous · ➡️ next (page ${page + 1}/${pages.length})`
-                : `page ${page + 1}/${pages.length} · ${ctx.prefix}admin audit <page>`,
-        }).embeds[0]!,
+          footer: pageHint(page, pages.length, reactions, `${ctx.prefix}admin audit <page>`),
+        }),
       { start: Number(n) - 1 },
     );
   },
@@ -271,12 +263,10 @@ const jobsCmd: Command = {
       });
       const pages = chunk(lines, 15);
       return paginate(ctx, pages.length, (page, reactions) =>
-        new EmbedBuilder()
-          .setTitle('Scheduled jobs')
-          .setDescription(pages[page]!.join('\n'))
-          .setFooter({
-            text: `Counts since the bot started. ${ctx.prefix}admin jobs <plugin> for one plugin's.${pages.length > 1 && reactions ? ` ⬅️ ➡️ page ${page + 1}/${pages.length}` : ''}`,
-          }),
+        card('plain', pages[page]!, {
+          title: 'Scheduled jobs',
+          footer: `Counts since the bot started. ${ctx.prefix}admin jobs <plugin> for one plugin's.\n${pageHint(page, pages.length, reactions)}`,
+        }),
       );
     }
     const id = plugins.find((p) => p.path === query || p.meta.id === query)?.meta.id ?? query;
@@ -301,10 +291,10 @@ const jobsCmd: Command = {
     });
     const pages = chunk(lines, 15);
     return paginate(ctx, pages.length, (page, reactions) =>
-      new EmbedBuilder()
-        .setTitle(`Scheduled jobs: ${id} (${list.length})`)
-        .setDescription(pages[page]!.join('\n'))
-        .setFooter({ text: pages.length > 1 && reactions ? `⬅️ ➡️ page ${page + 1}/${pages.length}` : `${list.length} job(s)` }),
+      card('plain', pages[page]!, {
+        title: `Scheduled jobs: ${id} (${list.length})`,
+        footer: pageHint(page, pages.length, reactions),
+      }),
     );
   },
 };

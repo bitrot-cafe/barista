@@ -14,7 +14,6 @@ import { onReactions, sameEmoji } from './reactions.js';
 import { offIn } from './rules.js';
 import { configFor } from './settings.js';
 import { createStore, type Store } from './store.js';
-import { API_VERSION } from './version.js';
 
 /**
  * The object a plugin's factory receives. `path` is its allowlist path (logs); `id` its barista.id
@@ -40,7 +39,6 @@ export function botApiFor(path: string, id: string, load: PluginLoad): BotAPI {
   const config = configFor(scope);
   const jobs = jobsFor(id, path);
   return {
-    apiVersion: API_VERSION,
     id,
     config: { get: open(config.get) as BotAPI['config']['get'] },
     store: closing(createStore(scope), open),

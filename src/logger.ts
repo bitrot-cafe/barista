@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { EmbedBuilder, serializeError, type Client, type PermissionString } from '@fluxerjs/core';
 import { coreSettings } from './core-settings.js';
 import { permissionLabel, permissionsIn } from './permissions.js';
-import { clip, oneLine } from './text.js';
+import { clip, oneLine, plural } from './text.js';
 
 /*
  * Logging. Every line goes to the console; notices, warnings and errors also go to the log channel when
@@ -122,7 +122,7 @@ function postToLogChannel(channelId: string, entry: Entry) {
           const embed = new EmbedBuilder()
             .setTitle(`${STYLE.warn.emoji} WARN`)
             .setColor(STYLE.warn.color)
-            .setDescription(`${suppressed} more log line(s) weren't posted here (over ${POST_LIMIT} a minute). See the console log.`)
+            .setDescription(`${plural(suppressed, 'more log line')} not posted here (over ${POST_LIMIT} a minute). See the console log.`)
             .setTimestamp();
           suppressed = 0;
           const id = logChannelId();
@@ -161,7 +161,6 @@ const EARLY_MAX = 200;
 let early: Entry[] | null = [];
 let earlyDropped = 0;
 const RANK = { notice: 0, warn: 1, error: 2 } as const;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Post what was logged during startup to the log channel, as one message (one line per entry, worst level

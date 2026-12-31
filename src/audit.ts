@@ -43,12 +43,5 @@ export async function audit(source: string, entry: AuditEntry) {
   }
 }
 
-/** The most recent entries, newest first: bot-wide, or for one guild. */
-export async function recentAudit({ guildId, limit = 15 }: { guildId?: string; limit?: number } = {}) {
-  let query = db().selectFrom('audit_log').selectAll();
-  if (guildId !== undefined) query = query.where('guild_id', '=', guildId);
-  return query
-    .orderBy('at', 'desc')
-    .limit(Math.min(Math.max(limit, 1), 100))
-    .execute();
-}
+/** The newest 100 entries, newest first. */
+export const recentAudit = () => db().selectFrom('audit_log').selectAll().orderBy('at', 'desc').limit(100).execute();

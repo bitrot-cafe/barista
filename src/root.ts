@@ -1,12 +1,12 @@
 import { recorder, whileTyping, who, withEmbeds } from './admin-util.js';
 import { CARD_MAX, card, joinLines, type Line, sentence, type Tone } from './card.js';
-import { clip, code, fitMessage, oneLine } from './text.js';
+import { clip, code, fitMessage, oneLine, plural } from './text.js';
 import { approveAndLoad, refusedNote } from './approvals.js';
 import { forgetPlugin, loadLate, loadWaiting, unloadPlugin } from './loader.js';
 import { confirm } from './confirm.js';
-import { chunk, paginate } from './paginate.js';
-import { approve, type DepsInfo, depsState, describeDeps, isApproved } from './deps.js';
-import { didNotLoad, graceText, startedCard, stoppedCard } from './operate.js';
+import { chunk, pageHint, paginate } from './paginate.js';
+import { approveDeps, type DepsInfo, depsState, describeDeps, isApproved } from './deps.js';
+import { didNotLoad, graceText, loadStopped, startedCard, stoppedCard } from './operate.js';
 import { infoEmbed } from './plugin-info.js';
 import { entriesOf, labels, listTitle, safeModeLine, sections, STATES, type StateKey } from './plugin-list.js';
 import { pluginMenu } from './plugin-menu.js';
@@ -38,8 +38,6 @@ import {
   protectedIds,
   removeRepo,
   setProtected,
-  setStopped,
-  stopAgain,
   stoppedPlugins,
   startAdd,
   type PendingUpdate,
@@ -112,16 +110,10 @@ const pluginsList: Command = {
     const render = (page: number, reactions: boolean) => {
       const text: Line[] = [safeModeLine(), ...sections(pages[page] ?? [], entries)];
       if (!shown.length) text.push('', only ? `Nothing ${only}.` : 'No plugins found.');
-      const paging =
-        pages.length < 2
-          ? ''
-          : reactions
-            ? `\n⬅️ previous · ➡️ next (page ${page + 1}/${pages.length})`
-            : `\npage ${page + 1}/${pages.length} · ${ctx.prefix}root plugins list ${only ? `${only} ` : ''}<page>`;
       return card('plain', text, {
         title: listTitle(entries),
-        footer: `🛡️ protected: root only · ${ctx.prefix}root plugins info <plugin>${paging}`,
-      }).embeds[0]!;
+        footer: `🛡️ protected: root only · ${ctx.prefix}root plugins info <plugin>\n${pageHint(page, pages.length, reactions, `${ctx.prefix}root plugins list ${only ? `${only} ` : ''}<page>`)}`,
+      });
     };
     return paginate(ctx, pages.length, render, { start });
   },
@@ -212,6 +204,23 @@ const add: Command = {
   },
 };
 
+/** Load a plugin now, approving `info` first if there's something to approve. */
+const load = (ctx: CommandContext, folder: PluginFolder, info: DepsInfo | null) =>
+  info ? approveAndLoad(folder, info, ctx.user, ctx.client) : loadLate(folder, ctx.client);
+
+/**
+ * Load a plugin that was just enabled. If it can't coexist with what's loaded, the enable is undone: left enabled, the next
+ * restart would disable both sides of the clash.
+ */
+async function loadEnabled(ctx: CommandContext, folder: PluginFolder, info: DepsInfo | null) {
+  const failed = await load(ctx, folder, info);
+  if (!failed?.refused) return failed;
+  await disablePlugin(folder.path).catch(() => {});
+  log.notice(`Plugin ${folder.path} not enabled after all: ${failed.reason}`);
+  await record(ctx, 'plugin.disable', folder.path, { reason: failed.reason });
+  return failed;
+}
+
 /**
  * Bring up a plugin another one requires, as part of enabling that one (root said yes to both): enable it, or
  * (`start`) start one an admin stopped. Returns why it isn't running, or null. `stop`: it clashes or can't be
@@ -223,12 +232,8 @@ async function bringUp(
 ): Promise<{ reason: string; stop?: true } | null> {
   if (start) {
     if (plugins.some((p) => p.path === folder.path)) return null; // started while the prompt waited
-    await setStopped(folder.path, null);
-    const failed = info ? await approveAndLoad(folder, info, ctx.user, ctx.client) : await loadLate(folder, ctx.client);
-    if (failed?.refused) {
-      await stopAgain(folder.path); // as in start: a clash leaves it stopped
-      return { reason: failed.reason, stop: true };
-    }
+    const failed = await loadStopped(folder.path, () => load(ctx, folder, info));
+    if (failed?.refused) return { reason: failed.reason, stop: true };
     log.notice(`Plugin ${folder.path} started by ${who(ctx)}, for one that needs it`);
     await record(ctx, 'plugin.start', folder.path, failed ? { loaded: false, reason: failed.reason } : { loaded: true });
     return failed && { reason: failed.reason };
@@ -240,12 +245,8 @@ async function bringUp(
   }
   log.notice(`Plugin ${folder.path} enabled by ${who(ctx)}, for one that needs it`);
   await record(ctx, 'plugin.enable', folder.path);
-  const failed = info ? await approveAndLoad(folder, info, ctx.user, ctx.client) : await loadLate(folder, ctx.client);
-  if (!failed?.refused) return failed && { reason: failed.reason };
-  // A clash: undone, as in enable.
-  await disablePlugin(folder.path).catch(() => {});
-  await record(ctx, 'plugin.disable', folder.path, { reason: failed.reason });
-  return { reason: failed.reason, stop: true };
+  const failed = await loadEnabled(ctx, folder, info);
+  return failed && { reason: failed.reason, ...(failed.refused && { stop: true as const }) };
 }
 
 const enable: Command = {
@@ -370,14 +371,9 @@ const enable: Command = {
       .edit(card('plain', deps.state === 'none' ? `Loading ${name}…` : `Installing the dependencies of ${name}…`))
       .catch(() => {});
     // Loaded now: loading late is safe (only unloading needs a restart).
-    const failed = toApprove ? await approveAndLoad(folder, toApprove, ctx.user, ctx.client) : await loadLate(folder, ctx.client);
+    const failed = await loadEnabled(ctx, folder, toApprove);
     if (failed?.refused) {
-      // It can't coexist with what's loaded. Left enabled, the next restart would disable both sides of
-      // the clash; undo the enable instead.
-      await disablePlugin(folder.path).catch(() => {});
       await undoId();
-      log.notice(`Plugin ${folder.path} not enabled after all: ${failed.reason}`);
-      await record(ctx, 'plugin.disable', folder.path, { reason: failed.reason });
       return prompt.edit(card('bad', [`Not enabled: ${name}`, sentence(failed.reason), '', ...withIt]));
     }
     // Labelled again: it may run under another id now.
@@ -425,13 +421,7 @@ const approveCmd: Command = {
     const { ok, no, prompt } = await confirm(ctx, card('ask', text));
     if (!ok) return prompt.edit(no());
     if (stopped) {
-      await approve(folder.path, deps.info.lockHash, who(ctx));
-      await record(ctx, 'plugin.approve', folder.path, {
-        lockHash: deps.info.lockHash,
-        packages: deps.info.total,
-        scripts: deps.info.allowed,
-      });
-      log.notice(`Dependencies of ${folder.path} approved by ${who(ctx)} (stopped, not loaded)`);
+      await approveDeps(folder.path, deps.info, ctx.user, 'stopped, not loaded');
       return prompt.edit(
         card('ok', [
           `Approved the dependencies of ${name}`,
@@ -539,7 +529,7 @@ function protection(on: boolean): Command {
             ? [
                 `Protected ${code(id)}`,
                 'Only bot root can start, stop or configure it now, or switch it off in a server.',
-                guildsOff > 0 && `It's still off in ${guildsOff} server(s) that switched it off before.`,
+                guildsOff > 0 && `It's still off in ${plural(guildsOff, 'server')} that switched it off before.`,
               ]
             : [`Unprotected ${code(id)}`, 'Bot admins can start, stop and configure it again.'],
         ),
@@ -645,7 +635,7 @@ export function describeUpdate(u: PendingUpdate, maxCommits = 10) {
   // A shared folder or the repo's own package.json can change any of them.
   if (same) lines.push(shared ? `${others}: files they may share changed` : `${others} unchanged`);
   if (!u.plugins.length) lines.push('**No plugins** afterwards');
-  const head = `**${u.name}** \`${u.from.slice(0, 7)}\` → \`${u.to.slice(0, 7)}\` · ${u.count} commit${u.count === 1 ? '' : 's'}`;
+  const head = `**${u.name}** \`${u.from.slice(0, 7)}\` → \`${u.to.slice(0, 7)}\` · ${plural(u.count, 'commit')}`;
   return joinLines([head, ...commits, '', 'Changes', ...lines]);
 }
 
@@ -685,7 +675,7 @@ export async function describeSettingsChanges(pending: PendingUpdate[], enabled:
       }
     }
   }
-  const short = [...(changed ? [`⚙️ Settings change in ${changed} plugin(s).`] : []), ...blocking].join('\n');
+  const short = [...(changed ? [`⚙️ Settings change in ${plural(changed, 'plugin')}.`] : []), ...blocking].join('\n');
   return { full: lines.join('\n'), short };
 }
 
@@ -758,11 +748,8 @@ const update: Command = {
     if (!applied.length) return prompt.edit(shown('bad', failures, '**Nothing changed**, so no restart.'));
     for (const u of applied) await record(ctx, 'repo.update', u.name, { from: u.from, to: u.to });
     // Installed by the loader after the restart.
-    for (const p of toApprove.filter((p) => applied.some((u) => u.name === p.path.split('/')[0]))) {
-      await approve(p.path, p.deps!.lockHash, who(ctx));
-      await record(ctx, 'plugin.approve', p.path, { lockHash: p.deps!.lockHash, packages: p.deps!.total, scripts: p.deps!.allowed });
-      log.notice(`Dependencies of ${p.path} approved by ${who(ctx)} (with the update)`);
-    }
+    for (const p of toApprove.filter((p) => applied.some((u) => u.name === p.path.split('/')[0])))
+      await approveDeps(p.path, p.deps!, ctx.user, 'with the update');
     log.notice(`Plugin repos updated by ${who(ctx)}`, {
       updates: applied.map((u) => `${u.name} ${u.from.slice(0, 7)}..${u.to.slice(0, 7)}`),
       ...(failed.length ? { failed: failed.map((f) => f.name) } : {}),

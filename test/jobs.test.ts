@@ -207,7 +207,32 @@ test('after downtime: one run for the gap (late), maxLate skips what is too late
   assert.equal((await api.get('hourly'))?.dueAt.getTime(), START + 11 * 3_600_000, 'the next slot, not the missed ones');
   advance(3_000);
   await settle();
-  assert.equal(lines.filter((l) => l.includes('Skipped 1 job(s) that were too late')).length, 1);
+  assert.equal(lines.filter((l) => l.includes('Skipped 1 job: too late')).length, 1);
+});
+
+test('a stored job whose repeat is neither an interval nor a cron is skipped, not run once; `every` is shown in days or seconds', async (t) => {
+  const { advance, lines } = setup(t);
+  const seen: string[] = [];
+  const { api } = plugin('bad', { go: async (job) => void seen.push(job.key) });
+  for (const key of ['word']) await api.schedule('go', { in: 60_000, key, ...opts });
+  await api.schedule('go', { every: 86_400_000, key: 'daily', ...opts });
+  await api.schedule('go', { every: 90_000, key: 'short', ...opts });
+  const set = (key: string, repeat: string) =>
+    database().updateTable('timers').set({ repeat }).where('key', '=', `job:bad:${key}`).execute();
+  await set('word', 'weekly');
+  await jobs.loadJobs();
+  assert.equal(lines.filter((l) => l.includes("doesn't read back")).length, 1);
+  assert.deepEqual(
+    jobs.jobsOf('bad').map((j) => [j.key, j.repeat]),
+    [
+      ['short', 'every 90s'],
+      ['daily', 'every 1d'],
+    ],
+  );
+  jobs.startJobs(client);
+  advance(60_000);
+  await settle();
+  assert.deepEqual(seen, []);
 });
 
 test('cut off by a crash: rerun runs again, skip is dropped, three interruptions give up (kept, shown, warned once)', async (t) => {
@@ -237,7 +262,7 @@ test('cut off by a crash: rerun runs again, skip is dropped, three interruptions
   assert.equal((await api.get('again'))?.gaveUp ?? false, false);
   assert.equal(jobs.jobsOf('crash').find((j) => j.key === 'doomed')?.state, 'gaveUp');
   assert.equal(jobs.jobsSummary().find((s) => s.id === 'crash')?.gaveUp, 1);
-  assert.equal(lines.filter((l) => l.includes('Gave up on 1 job(s)')).length, 1);
+  assert.equal(lines.filter((l) => l.includes('Gave up on 1 job cut')).length, 1);
 });
 
 test('a run ended by a stop is interrupted, not finished: rerun keeps it due, skip moves on, neither counts or errors', async (t) => {
@@ -483,7 +508,7 @@ test('a job without a handler in this version waits, warned once and shown', asy
   await first.api.schedule('gone', { in: 60_000, key: 'y', ...opts });
   jobs.detachJobs('old', first.load);
   plugin('old', { kept: async () => {} });
-  assert.equal(lines.filter((l) => l.includes('2 job(s) have no handler')).length, 1);
+  assert.equal(lines.filter((l) => l.includes('2 jobs waiting, with no handler')).length, 1);
   assert.equal(jobs.jobsSummary().find((s) => s.id === 'old')?.noHandler, 2);
 });
 

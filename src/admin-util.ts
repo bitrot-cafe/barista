@@ -3,7 +3,10 @@ import type { Command } from './plugin.js';
 
 /* Helpers shared by the !root and !admin command groups. */
 
-/** "name (id)", for log lines. */
+/**
+ * "name (id)": in log lines, and stored where the database says who did something. Always written with this: that's how
+ * deleting a user's data (data.ts) finds them.
+ */
 export const who = (ctx: { user: { username: string; id: string } }) => `${ctx.user.username} (${ctx.user.id})`;
 
 /** Record an action in the audit log, under the command group ("root" or "admin"). */

@@ -1,4 +1,4 @@
-import { type Client, EmbedBuilder, type Guild, type GuildMember, type PermissionString } from '@fluxerjs/core';
+import type { Client, Guild, GuildMember, PermissionString } from '@fluxerjs/core';
 import { who } from './admin-util.js';
 import { audit } from './audit.js';
 import { card, type Card, type Line, sentence } from './card.js';
@@ -9,7 +9,7 @@ import { rearmJobs } from './jobs.js';
 import { createLogger } from './logger.js';
 import { checkRootOnly, dependentsRefusal, protectionRefusal } from './operate.js';
 import { inGuild } from './options.js';
-import { chunk, paginate } from './paginate.js';
+import { chunk, pageHint, paginate } from './paginate.js';
 import { checkAccess, everyday, permissionLabel, targetsOf } from './permissions.js';
 import type { Command, CommandContext } from './plugin.js';
 import { type BotCommand, commands, disabledPlugins, leaves, type LoadedPlugin, type Module, plugins, resolveCommand } from './registry.js';
@@ -141,13 +141,11 @@ const pluginsCmd: Command = {
         lines.push(`**${id}** · ${switchedOff(guildId).has(id) ? '⚫ off, and ' : ''}not running now`);
     if (!lines.length) return ctx.reply(card('plain', 'No plugins are running.'));
     const pages = chunk(lines, 20);
-    return paginate(ctx, pages.length, (page) =>
-      new EmbedBuilder()
-        .setTitle('Plugins in this server')
-        .setDescription(pages[page]!.join('\n'))
-        .setFooter({
-          text: `${ctx.prefix}community plugins off <plugin>${pages.length > 1 ? ` · page ${page + 1}/${pages.length}` : ''}`,
-        }),
+    return paginate(ctx, pages.length, (page, reactions) =>
+      card('plain', pages[page]!, {
+        title: 'Plugins in this server',
+        footer: `${ctx.prefix}community plugins off <plugin>\n${pageHint(page, pages.length, reactions)}`,
+      }),
     );
   },
   subcommands: [flip(false), flip(true)],
@@ -485,13 +483,11 @@ const rulesCmd: Command = {
         ];
       });
     const pages = chunk(lines, 25);
-    return paginate(ctx, pages.length, (page) =>
-      new EmbedBuilder()
-        .setTitle(clip(title, 200))
-        .setDescription(clip(pages[page]!.join('\n'), 4000))
-        .setFooter({
-          text: `A command's rule goes before its plugin's; a user before a role before everyone${pages.length > 1 ? ` · page ${page + 1}/${pages.length}` : ''}`,
-        }),
+    return paginate(ctx, pages.length, (page, reactions) =>
+      card('plain', pages[page]!, {
+        title: clip(title, 200),
+        footer: `A command's rule goes before its plugin's; a user before a role before everyone\n${pageHint(page, pages.length, reactions)}`,
+      }),
     );
   },
   subcommands: [setting('allow'), setting('deny'), clearCmd, checkCmd],
@@ -551,13 +547,11 @@ const configCmd: Command = {
       perGuildKeys(scope).map(({ key, def }) => `**${scope} ${key}** · ${shown(def, scope, key, guildId)}\n*${plain(def.description)}*`),
     );
     const pages = chunk(blocks, 8);
-    return paginate(ctx, pages.length, (page) =>
-      new EmbedBuilder()
-        .setTitle("This server's settings")
-        .setDescription(clip(pages[page]!.join('\n\n'), 4000))
-        .setFooter({
-          text: `${ctx.prefix}community config set <scope> <key> <value>${pages.length > 1 ? ` · page ${page + 1}/${pages.length}` : ''}`,
-        }),
+    return paginate(ctx, pages.length, (page, reactions) =>
+      card('plain', pages[page]!.join('\n\n'), {
+        title: "This server's settings",
+        footer: `${ctx.prefix}community config set <scope> <key> <value>\n${pageHint(page, pages.length, reactions)}`,
+      }),
     );
   },
   subcommands: [

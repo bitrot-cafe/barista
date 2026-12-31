@@ -363,7 +363,7 @@ test('the update prompt names settings added, removed and newly required, and wh
   // The short form, for a prompt too long for the full one: a count, and what won't load.
   assert.equal(
     short,
-    "⚙️ Settings change in 1 plugin(s).\n⚠️ `local/upd` won't load after the update until they're set: `fresh` is required and isn't set. Set it with `!admin config set upd fresh <value>`; one of `s1` / `s2` is required. Set it in `config/upd.yaml`.",
+    "⚙️ Settings change in 1 plugin.\n⚠️ `local/upd` won't load after the update until they're set: `fresh` is required and isn't set. Set it with `!admin config set upd fresh <value>`; one of `s1` / `s2` is required. Set it in `config/upd.yaml`.",
   );
   // Not enabled: the change is listed, without the warning.
   assert.doesNotMatch((await describeSettingsChanges(pending, new Set(), '!')).full, /won't load/);

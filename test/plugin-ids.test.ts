@@ -133,7 +133,7 @@ test('changing the id of a loaded plugin: listed, two prompts, reloaded under it
   const replies = await run(['id'], { plugin: path, id: 'moved' });
   const [first, answered, second] = replies;
   assert.match(first!, /from `mover` to `moved`/);
-  assert.match(first!, /Under `mover` it leaves: 1 setting\(s\), 1 stored entry \(1 guild\(s\), 0 user\(s\)\)/);
+  assert.match(first!, /Under `mover` it leaves: 1 setting, 1 stored entry \(1 server, 0 users\)/);
   assert.match(first!, /Under `moved` it finds: 1 stored entry/);
   assert.match(first!, /This plugin will read and change that data/);
   assert.match(first!, /`mover` is protected: `moved` gets protected too/);

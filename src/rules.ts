@@ -265,9 +265,6 @@ export function moveRules(
   });
 }
 
-// --- Deciding ---
-
-/** The rule that decides, and (an allow) every permission lifted at that step. */
 /**
  * For deleting data (data.ts): `run` deletes the rows, with no other rule change in between; then memory loses the rules
  * naming the user, or everything about the plugin or the guild. Nothing changes in memory if it throws.
@@ -293,6 +290,9 @@ export function withRulesGone<T>(
   });
 }
 
+// --- Deciding ---
+
+/** The rule that decides, and (an allow) every permission lifted at that step. */
 export type Decision = { rule: Rule; grants: ReadonlySet<PermissionString> };
 
 /** Whether a guild has rules of this kind for any of these targets: no lookups are needed otherwise. */

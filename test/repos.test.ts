@@ -212,8 +212,6 @@ test('package.json metadata: the barista block, npm fields, and what makes it a 
   assert.equal(parseMeta(null), null);
   assert.equal(parseMeta(JSON.stringify({ name: 'lib' })), null);
   assert.equal(parseMeta('{ not json'), null);
-  // Written for the bot's old name: listed, with what to change.
-  assert.match((parseMeta(JSON.stringify({ bitbot: { id: 'x' } })) as { problem: string }).problem, /now called "barista"/);
 
   // Plugins that can't load, with the reason.
   const problem = (block: unknown) => {

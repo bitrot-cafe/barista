@@ -191,17 +191,13 @@ async function resolveRoles(user: Who): Promise<{ held: Set<string>; certain: bo
   return { held, certain };
 }
 
+/** root 2, admin 1, anyone else 0. */
 const rankFrom = (held: Set<string>) => Math.max(0, ...[...held].map((r) => RANK[r] ?? 0));
 
 /** Whether the user holds `role`. root holds every role, including ones only a plugin knows about. */
 export async function hasRole(user: Who, role: string) {
   const held = await rolesOf(user);
   return held.has(role) || held.has('root');
-}
-
-/** root 2, admin 1, anyone else 0. */
-export async function rankOf(user: Who): Promise<number> {
-  return rankFrom(await rolesOf(user));
 }
 
 /**

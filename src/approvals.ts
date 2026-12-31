@@ -1,21 +1,22 @@
 import type { Client, MessageSendOptions } from '@fluxerjs/core';
+import { who } from './admin-util.js';
 import { audit } from './audit.js';
 import { CARD_MAX, card, type Card, joinLines, sentence, textOf } from './card.js';
 import { awaitingApproval, loadLate, type LateFailure } from './loader.js';
 import { anyRoot, ask } from './confirm.js';
 import { coreSettings } from './core-settings.js';
-import { approve, describeDeps, type DepsInfo } from './deps.js';
+import { approveDeps, describeDeps, type DepsInfo } from './deps.js';
 import { createLogger } from './logger.js';
 import { didNotLoad } from './operate.js';
 import { canEmbed } from './permissions.js';
 import { labels } from './plugin-list.js';
 import { disablePlugin, findPluginFolders, type PluginFolder } from './repos.js';
 import { ownerId } from './roles.js';
-import { MESSAGE_MAX } from './text.js';
+import { MESSAGE_MAX, plural } from './text.js';
 
 /*
  * Dependency approvals for enabled plugins that couldn't load at startup because their lockfile was never
- * approved (or changed): mostly local plugins, and repo plugins from before 0.4. Asked once connected, in
+ * approved (or changed): mostly local plugins. Asked once connected, in
  * the log channel, else in a DM to the application owner, else only on the console. Any bot root may
  * answer. ✅ approves, installs and loads the plugin without a restart; ❌ disables it; no answer leaves it
  * waiting until the next start. `!root plugins approve <path>` does the same as ✅.
@@ -26,14 +27,7 @@ const WAIT_MS = 6 * 3_600_000;
 
 /** Approve a plugin's lockfile, install it and load the plugin now. Returns why it didn't load, or null. */
 export async function approveAndLoad(folder: PluginFolder, info: DepsInfo, by: { id: string; username: string }, client: Client) {
-  await approve(folder.path, info.lockHash, `${by.username} (${by.id})`);
-  await audit('root', {
-    action: 'plugin.approve',
-    actor: by,
-    target: folder.path,
-    details: { lockHash: info.lockHash, packages: info.total, scripts: info.allowed },
-  });
-  log.notice(`Dependencies of ${folder.path} approved by ${by.username} (${by.id})`);
+  await approveDeps(folder.path, info, by);
   return loadLate(folder, client);
 }
 
@@ -64,7 +58,7 @@ export async function askApprovals(client: Client) {
   const target = await promptTarget(client);
   if (!target) {
     log.warn(
-      `${awaitingApproval.size} plugin(s) wait for their dependencies to be approved, and there's no log channel or owner to ask: use \`${coreSettings.prefix()}root plugins approve <plugin>\``,
+      `${plural(awaitingApproval.size, 'plugin')} waiting for dependencies to be approved, and there's no log channel or owner to ask: use \`${coreSettings.prefix()}root plugins approve <plugin>\``,
       {
         plugins: [...awaitingApproval.keys()],
       },
@@ -111,7 +105,7 @@ export async function askApprovals(client: Client) {
           await disablePlugin(folder.path);
           awaitingApproval.delete(folder.path);
           await audit('root', { action: 'plugin.disable', actor, target: folder.path, details: { reason: 'dependencies refused' } });
-          log.notice(`Plugin ${folder.path} disabled by ${actor.username} (${actor.id}): dependencies refused`);
+          log.notice(`Plugin ${folder.path} disabled by ${who({ user: actor })}: dependencies refused`);
           return edit(card('ok', [`Disabled ${name}`, 'Its dependencies were refused.']));
         }
         await edit(card('plain', `Installing the dependencies of ${name}…`)).catch(() => {});

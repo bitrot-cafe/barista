@@ -6,7 +6,7 @@ import { rootGroup, rootModule } from './root.js';
 import { coreSettings } from './core-settings.js';
 import { aliasesOf, sections, usageLine, whoCanUse } from './help.js';
 import { describeOptions } from './options.js';
-import { clip, code } from './text.js';
+import { clip, code, plural } from './text.js';
 import { communityModule } from './community.js';
 import { commandOff, usable as usableBy } from './permissions.js';
 import type { Command } from './plugin.js';
@@ -104,7 +104,7 @@ const help: Command = {
       if (!list.length) continue;
       const value =
         s.id !== 'core'
-          ? `${s.description ?? ''}\n\`${prefix}help ${s.key}\` · ${list.length} command${list.length === 1 ? '' : 's'}`.trim()
+          ? `${s.description ?? ''}\n\`${prefix}help ${s.key}\` · ${plural(list.length, 'command')}`.trim()
           : list.map((c) => `\`${line(c)}\` — ${c.description}`).join('\n');
       embed.addFields({ name: s.title, value });
     }

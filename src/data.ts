@@ -28,7 +28,7 @@ const idIn = (id: string, flags = '') => new RegExp(`(?<!\\d)${id}(?!\\d)`, flag
 
 /** Digits only (checked): nothing in it means anything to LIKE. Also finds it inside a longer ID: see idIn. */
 const has = (column: string, id: string): Expression<SqlBool> => sql<SqlBool>`${sql.ref(column)} like ${`%${id}%`}`;
-/** Written as "name (id)": only the last parentheses are the ID. */
+/** Written as "name (id)" (admin-util.ts, `who`): only the last parentheses are the ID. */
 const by = (column: string, id: string): Expression<SqlBool> => sql<SqlBool>`${sql.ref(column)} like ${`% (${id})`}`;
 
 const byColumns = Object.entries(BY_COLUMNS) as [keyof Database, readonly string[]][];

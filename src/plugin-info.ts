@@ -10,7 +10,7 @@ import { enabledPlugins, findPluginFolders, idLabel, type PluginFolder, protecte
 import { declaredId, needText, usersOf } from './requires.js';
 import { countsFor } from './rules.js';
 import { describeScope, scopes } from './settings.js';
-import { clip, fitLines } from './text.js';
+import { clip, fitLines, plural } from './text.js';
 import { API_VERSION, checkApiVersion, checkFluxerRange } from './version.js';
 
 /* One plugin's details: `!root plugins info`, and the plugin menu (plugin-menu.ts). */
@@ -115,7 +115,7 @@ export async function infoEmbed(folder: PluginFolder, { full, prefix }: { full: 
       .map((d) => `\`${label(d.path)}\` (waiting)`),
   ];
   const guildsOff = meta ? countsFor(meta.id).off : 0;
-  if (full && guildsOff) embed.addFields({ name: 'Off in', value: `${guildsOff} server(s), by their own choice` });
+  if (full && guildsOff) embed.addFields({ name: 'Off in', value: `${plural(guildsOff, 'server')}, by their own choice` });
   if (users.length) embed.addFields({ name: 'Needed by', value: clip(users.join(', '), 1024) });
   if (loaded) {
     const all = loaded.commands.flatMap(leaves);

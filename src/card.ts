@@ -33,7 +33,7 @@ export function card(tone: Tone, lines: Line | Line[], { title, footer }: { titl
   const color = COLOR[tone];
   if (color !== null) embed.setColor(color);
   if (title) embed.setTitle(title);
-  if (footer) embed.setFooter({ text: footer });
+  if (footer?.trim()) embed.setFooter({ text: footer.trim() });
   return { content: '', embeds: [embed] };
 }
 

@@ -12,7 +12,8 @@ const root = await mkdtemp(join(tmpdir(), 'barista-deps-'));
 process.env.BARISTA_PLUGINS_DIR = root;
 process.env.BARISTA_CONFIG_DIR = `${process.env.BARISTA_PLUGINS_DIR}/config`; // never the checkout's config/
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
-const { approve, depsState, describeDeps, install, isApproved, parseLock } = await import('../src/deps.js');
+const { approveDeps, depsState, describeDeps, install, isApproved, parseLock } = await import('../src/deps.js');
+const { recentAudit } = await import('../src/audit.js');
 const { parseMeta } = await import('../src/plugin-meta.js');
 
 let db: Db;
@@ -90,9 +91,10 @@ test('dependency state: none, no lockfile, waiting for approval, approved (insta
   await writeFile(join(dir, 'package-lock.json'), LOCK);
   const waiting = await depsState(folder());
   assert.equal(waiting.state, 'approve');
-  const { lockHash } = (waiting as { info: { lockHash: string } }).info;
+  const { info } = waiting as { info: Parameters<typeof install>[1] };
+  const { lockHash } = info;
 
-  await approve('local/p', lockHash, 'root (1)');
+  await approveDeps('local/p', info, { id: '1', username: 'root' });
   assert.ok(await isApproved('local/p', lockHash));
   assert.ok(!(await isApproved('local/other', lockHash)), 'approval is per path');
   assert.equal((await depsState(folder())).state, 'install');
@@ -198,7 +200,10 @@ test('install (offline): scripts are off, except for packages in allowScripts', 
       allow,
       allow ? 'allowed script ran' : 'script must not run',
     );
-    await approve(folder.path, info.lockHash, 't');
+    await approveDeps(folder.path, info, 'A_SETTING');
+    const [entry] = await recentAudit();
+    assert.deepEqual([entry!.source, entry!.actor_id, entry!.target], ['core', '', folder.path]);
+    assert.deepEqual(JSON.parse(entry!.details), { by: 'A_SETTING', lockHash: info.lockHash, packages: info.total, scripts: info.allowed });
     assert.equal((await depsState(folder)).state, 'ready');
   }
 });

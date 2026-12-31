@@ -26,7 +26,7 @@ import {
 import { countsFor, moveRules } from './rules.js';
 import { configFileName, forgetSettings } from './settings.js';
 import { dependentsOf, uncleanLines } from './requires.js';
-import { code } from './text.js';
+import { code, plural } from './text.js';
 
 /*
  * Custom plugin ids (0.6.7). Every plugin has an id in use: the one root gave it (plugin_ids, applied at the
@@ -56,11 +56,11 @@ export async function idProblem(path: string, id: string, folders: PluginFolder[
 /** Counts of what's stored under an id, as one line ("nothing" if empty). */
 export function describeData(d: Awaited<ReturnType<typeof dataUnder>>) {
   const parts = [
-    d.settings ? `${d.settings} setting(s)${d.settingsGuilds ? ` (in ${d.settingsGuilds} guild(s))` : ''}` : '',
+    d.settings ? `${plural(d.settings, 'setting')}${d.settingsGuilds ? ` (in ${plural(d.settingsGuilds, 'server')})` : ''}` : '',
     d.entries
-      ? `${d.entries} stored entr${d.entries === 1 ? 'y' : 'ies'}${d.entryGuilds || d.entryUsers ? ` (${d.entryGuilds} guild(s), ${d.entryUsers} user(s))` : ''}`
+      ? `${plural(d.entries, 'stored entry', 'stored entries')}${d.entryGuilds || d.entryUsers ? ` (${plural(d.entryGuilds, 'server')}, ${plural(d.entryUsers, 'user')})` : ''}`
       : '',
-    d.jobs ? `${d.jobs} scheduled job(s)` : '',
+    d.jobs ? plural(d.jobs, 'scheduled job') : '',
     d.configFile ? 'a config file' : '',
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'nothing';
@@ -103,7 +103,7 @@ async function describeChange(folder: PluginFolder, from: string, to: string, la
   else if (found.protected && !left.protected) lines.push(`🛡️ ${code(to)} is protected: the plugin becomes protected.`);
   const rules = countsFor(from);
   if (rules.off || rules.rules)
-    lines.push(`Servers' own decisions follow it: off in ${rules.off} server(s), ${rules.rules} rule(s) about it.`);
+    lines.push(`Servers' own decisions follow it: off in ${plural(rules.off, 'server')}, ${plural(rules.rules, 'rule')} about it.`);
   const users = dependentsOf(folder.path).map((p) => code(label(p.path)));
   if (users.length) lines.push(`${users.join(', ')} ${users.length > 1 ? 'use' : 'uses'} it: stopped and started again with it.`);
   return lines;
@@ -153,7 +153,7 @@ export const idCommand: Command = {
         card('ok', [
           `Freed the id ${old}`,
           `It was set for ${code(path)}.`,
-          (off > 0 || rules > 0) && `${off} server(s) had it off and ${rules} rule(s) name it: those stay under that id.`,
+          (off > 0 || rules > 0) && `Off in ${plural(off, 'server')}, and ${plural(rules, 'rule')} about it: those stay under that id.`,
         ]),
       );
     }

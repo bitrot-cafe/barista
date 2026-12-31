@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { type Client, EmbedBuilder, Events, type Message } from '@fluxerjs/core';
+import { type Client, Events, type Message } from '@fluxerjs/core';
 import { textOf } from './say.js';
 
 /* The smaller modules: context, paginate, status, plugin-list, plugin-info. */
@@ -14,6 +14,7 @@ process.env.BARISTA_PLUGINS_DIR = dir;
 process.env.BARISTA_CONFIG_DIR = join(dir, 'config');
 const { migrate, openDb, setDb } = await import('../src/db/index.js');
 const { callerFrom } = await import('../src/context.js');
+const { card } = await import('../src/card.js');
 const { chunk, paginate } = await import('../src/paginate.js');
 const { setStatusTemplate, startStatus } = await import('../src/status.js');
 const { setDebug } = await import('../src/logger.js');
@@ -72,7 +73,7 @@ test('paginate: pages of a size, at least one; one page needs no reactions; with
       };
     };
     const client = Object.assign(new EventEmitter(), { user: { id: '9' } });
-    await paginate({ client, reply, user: { id: '1' } } as never, count, (p, r) => new EmbedBuilder().setTitle(`page ${p} ${r}`), {
+    await paginate({ client, reply, user: { id: '1' } } as never, count, (p, r) => card('plain', '', { title: `page ${p} ${r}` }), {
       start,
     });
     return { said, reactions: reactions.length };

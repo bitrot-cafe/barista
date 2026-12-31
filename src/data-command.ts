@@ -26,27 +26,26 @@ import { dataUnder, enabledPaths, findPluginFolders, pluginIds } from './repos.j
 import { listedRoles } from './roles.js';
 import { countsFor } from './rules.js';
 import { configFileName } from './settings.js';
-import { code, plain } from './text.js';
+import { code, plain, plural } from './text.js';
 
 /* `!root data`: what the bot stores about a user, under a plugin's id or for a server, and deleting it (data.ts). */
 
 const log = createLogger('root');
 const record = recorder('root');
 
-const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const each = (list: { name: string; n: number }[], one: string, many?: string) =>
-  list.map((l) => `${code(l.name)}: ${n(l.n, one, many)}`).join(' · ');
+  list.map((l) => `${code(l.name)}: ${plural(l.n, one, many)}`).join(' · ');
 
 /** What's stored about someone, a line per kind. */
 function describe(d: UserData): Line[] {
   return [
-    d.entries.length > 0 && `Plugin data${d.servers ? ` (in ${n(d.servers, 'server')})` : ''}: ${each(d.entries, 'entry', 'entries')}`,
+    d.entries.length > 0 && `Plugin data${d.servers ? ` (in ${plural(d.servers, 'server')})` : ''}: ${each(d.entries, 'entry', 'entries')}`,
     d.jobs.length > 0 && `Scheduled jobs: ${each(d.jobs, 'job')}`,
-    d.cooldowns > 0 && n(d.cooldowns, 'stored cooldown'),
+    d.cooldowns > 0 && plural(d.cooldowns, 'stored cooldown'),
     d.rules > 0 &&
-      `${n(d.rules, 'server rule')} naming them${d.denies ? `, ${d.denies} of them a deny (they get back what it kept from them)` : ''}`,
-    d.auditBy + d.auditAbout > 0 && `Audit log: ${n(d.auditBy, 'entry', 'entries')} by them, ${d.auditAbout} about them`,
-    d.changed > 0 && `They were the last to change ${n(d.changed, 'setting, plugin or rule', 'settings, plugins or rules')}`,
+      `${plural(d.rules, 'server rule')} naming them${d.denies ? `, ${d.denies} of them a deny (they get back what it kept from them)` : ''}`,
+    d.auditBy + d.auditAbout > 0 && `Audit log: ${plural(d.auditBy, 'entry', 'entries')} by them, ${d.auditAbout} about them`,
+    d.changed > 0 && `They were the last to change ${plural(d.changed, 'setting, plugin or rule', 'settings, plugins or rules')}`,
   ];
 }
 
@@ -121,7 +120,7 @@ const user: Command = {
     return prompt.edit(
       card('ok', [
         "Deleted that user's data",
-        `${n(gone.entries, 'entry', 'entries')} of plugin data, ${n(gone.jobs, 'job')}, ${n(gone.rules, 'server rule')}.`,
+        `${plural(gone.entries, 'entry', 'entries')} of plugin data, ${plural(gone.jobs, 'job')}, ${plural(gone.rules, 'server rule')}.`,
         running && '⚠️ One of their jobs was running: it finishes, and may store something. Check again in a minute.',
         '',
         '**What the bot can not delete**',
@@ -169,9 +168,9 @@ const plugin: Command = {
     if (!some) return ctx.reply(card('plain', [`Nothing is stored under ${code(id)}`, ...kept]));
     const lines = [
       data.settings + data.entries + data.jobs > 0 && sentence(describeData(data)),
-      off > 0 && `${n(off, 'server')} switched it off.`,
-      rules > 0 && `${n(rules, 'server rule')} on it.`,
-      cooldowns > 0 && `${n(cooldowns, 'stored cooldown')} of its commands.`,
+      off > 0 && `${plural(off, 'server')} switched it off.`,
+      rules > 0 && `${plural(rules, 'server rule')} on it.`,
+      cooldowns > 0 && `${plural(cooldowns, 'stored cooldown')} of its commands.`,
       approvals > 0 && 'The approval of its dependencies: enabling it asks again.',
     ];
     if (ctx.options.delete !== true)
@@ -206,7 +205,7 @@ const plugin: Command = {
     return prompt.edit(
       card('ok', [
         `Deleted the data of ${code(id)}`,
-        `${n(gone.entries, 'entry', 'entries')}, ${n(gone.settings, 'setting')}, ${n(gone.jobs, 'job')}, ${n(gone.rules, 'server rule')}${gone.cooldowns ? `, ${n(gone.cooldowns, 'cooldown')}` : ''}${gone.approvals ? ', the approval of its dependencies' : ''}.`,
+        `${plural(gone.entries, 'entry', 'entries')}, ${plural(gone.settings, 'setting')}, ${plural(gone.jobs, 'job')}, ${plural(gone.rules, 'server rule')}${gone.cooldowns ? `, ${plural(gone.cooldowns, 'cooldown')}` : ''}${gone.approvals ? ', the approval of its dependencies' : ''}.`,
         ...kept,
       ]),
     );
@@ -215,12 +214,12 @@ const plugin: Command = {
 
 /** What's stored for a server, a line per kind. */
 const describeGuild = (d: GuildData): Line[] => [
-  d.settings > 0 && n(d.settings, 'setting'),
-  d.entries.length > 0 && `Plugin data${d.users ? ` (about ${n(d.users, 'user')})` : ''}: ${each(d.entries, 'entry', 'entries')}`,
+  d.settings > 0 && plural(d.settings, 'setting'),
+  d.entries.length > 0 && `Plugin data${d.users ? ` (about ${plural(d.users, 'user')})` : ''}: ${each(d.entries, 'entry', 'entries')}`,
   d.jobs.length > 0 && `Scheduled jobs: ${each(d.jobs, 'job')}`,
-  d.cooldowns > 0 && n(d.cooldowns, 'stored cooldown'),
-  d.rules > 0 && n(d.rules, 'server rule'),
-  d.off > 0 && `${n(d.off, 'plugin')} switched off`,
+  d.cooldowns > 0 && plural(d.cooldowns, 'stored cooldown'),
+  d.rules > 0 && plural(d.rules, 'server rule'),
+  d.off > 0 && `${plural(d.off, 'plugin')} switched off`,
 ];
 
 const leftAgo = (at: string) => `<t:${Math.floor(Date.parse(at) / 1000)}:R>`;
@@ -258,7 +257,7 @@ const guild: Command = {
     const data = await guildData(id);
     const name = data.guild?.name ? `**${plain(data.guild.name, 100)}** (${code(id)})` : code(id);
     const kept =
-      data.audit > 0 && `${n(data.audit, 'audit log entry', 'audit log entries')} from there ${data.audit === 1 ? 'stays' : 'stay'}.`;
+      data.audit > 0 && `${plural(data.audit, 'audit log entry', 'audit log entries')} from there ${data.audit === 1 ? 'stays' : 'stay'}.`;
     const lines = describeGuild(data);
     if (!data.guild && !lines.some(Boolean)) return ctx.reply(card('plain', [`Nothing is stored for ${name}`, kept]));
     const about = [
@@ -302,7 +301,7 @@ const guild: Command = {
     return prompt.edit(
       card('ok', [
         `Deleted what was stored for ${name}`,
-        `${n(gone.entries, 'entry', 'entries')}, ${n(gone.settings, 'setting')}, ${n(gone.jobs, 'job')}, ${n(gone.rules, 'server rule')}.`,
+        `${plural(gone.entries, 'entry', 'entries')}, ${plural(gone.settings, 'setting')}, ${plural(gone.jobs, 'job')}, ${plural(gone.rules, 'server rule')}.`,
         running && '⚠️ One of its jobs was running: it finishes, and may store something. Check again in a minute.',
         kept,
       ]),

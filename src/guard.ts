@@ -108,9 +108,6 @@ export function newLoad(path: string, id?: string): PluginLoad {
   return load;
 }
 
-/** The latest load of plugin `path`. */
-export const loadOf = (path: string) => loads.get(path);
-
 /** Run `fn` as a plugin load (or the latest load of a path): what it starts, and errors it causes, are attributed to it. */
 export const runAs = <T>(load: PluginLoad | string, fn: () => T): T =>
   context.run(typeof load === 'string' ? (loads.get(load) ?? newLoad(load)) : load, fn);

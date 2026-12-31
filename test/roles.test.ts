@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canActOn, hasRole, parsePermissions, rankOf, rolesOf, setApplicationOwner, setRoles, unknownRoles } from '../src/roles.js';
+import { canActOn, hasRole, parsePermissions, rolesOf, setApplicationOwner, setRoles, unknownRoles } from '../src/roles.js';
 
 const OWNER = '100000000000000001';
 const CHRIS = '100000000000000002';
@@ -59,15 +59,12 @@ roles:
     assert.ok(await hasRole(user(id), 'admin'));
     assert.ok(await hasRole(user(id), 'access-sync-operator'));
     assert.ok(await hasRole(user(id), 'role-only-a-plugin-knows'));
-    assert.equal(await rankOf(user(id)), 2);
   }
   assert.deepEqual([...(await rolesOf(user(ADMIN)))], ['admin']);
   assert.ok(!(await hasRole(user(ADMIN), 'root')));
   assert.ok(!(await hasRole(user(ADMIN), 'access-sync-operator')));
-  assert.equal(await rankOf(user(ADMIN)), 1);
   assert.ok(await hasRole(user(OPERATOR), 'access-sync-operator'));
-  assert.equal(await rankOf(user(OPERATOR)), 0); // custom roles carry no rank
-  assert.equal(await rankOf(user(NOBODY)), 0);
+  assert.ok(await canActOn(user(NOBODY), user(OPERATOR))); // custom roles carry no rank
 
   // Immunity: admins can't act on root; root can act on anyone; equals can act on each other.
   assert.ok(!(await canActOn(user(ADMIN), user(CHRIS))));
@@ -98,7 +95,6 @@ roles:
   // With a client, the staff flag is fetched: the target is an admin, so a nobody can't act on them.
   const Staff = (await import('@fluxerjs/core')).UserFlagsBits.Staff;
   setRolesClient({ users: { fetch: async (id: string) => ({ id, flags: id === STAFF ? Number(Staff) : 0 }) } } as never);
-  assert.equal(await rankOf({ id: STAFF }), 1);
   assert.equal(await canActOn(actor, { id: STAFF }), false);
   assert.equal(await canActOn({ id: STAFF }, actor), true);
   assert.ok(await hasRole({ id: STAFF }, 'admin')); // the earlier unknown answer wasn't cached

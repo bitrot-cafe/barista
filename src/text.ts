@@ -13,6 +13,9 @@ const cutAt = (text: string, n: number) => {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? n - 1 : n);
 };
 
+/** "1 job", "2 jobs", "0 entries". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 /** The longest message content the bot sends (Fluxer's default limit; instances may allow more). */
 export const MESSAGE_MAX = 2000;
 
@@ -20,7 +23,7 @@ export const MESSAGE_MAX = 2000;
  * `cuttable` + `kept`, within `max` characters: `cuttable` is cut (marked) to make room, `kept` only if it
  * can't fit on its own. For prompts whose question and what's approved must stay whole.
  */
-export function fitMessage(cuttable: string, kept: string, max = MESSAGE_MAX) {
+export function fitMessage(cuttable: string, kept: string, max: number) {
   if (cuttable.length + kept.length <= max) return cuttable + kept;
   const mark = '\n…(cut to fit)';
   const room = max - kept.length - mark.length;

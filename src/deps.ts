@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { code } from './text.js';
+import { who } from './admin-util.js';
+import { audit } from './audit.js';
+import { code, plural } from './text.js';
 import { readEnv } from './config.js';
 import { db } from './db/index.js';
 import { createLogger } from './logger.js';
@@ -231,7 +233,7 @@ export async function isApproved(path: string, lockHash: string) {
   return row?.lock_hash === lockHash;
 }
 
-/** Record root's approval of a plugin's lockfile (replacing any earlier one). */
+/** Record an approval of a plugin's lockfile (replacing any earlier one). Commands use approveDeps. */
 export async function approve(path: string, lockHash: string, by: string) {
   const at = new Date().toISOString();
   await db()
@@ -239,6 +241,23 @@ export async function approve(path: string, lockHash: string, by: string) {
     .values({ path, lock_hash: lockHash, approved_at: at, approved_by: by })
     .onConflict((oc) => oc.column('path').doUpdateSet({ lock_hash: lockHash, approved_at: at, approved_by: by }))
     .execute();
+}
+
+/**
+ * Approve a plugin's dependencies, recorded and logged. `by`: the root who did, or the setting that did it by itself. `note`
+ * goes in the log line.
+ */
+export async function approveDeps(path: string, info: DepsInfo, by: { id: string; username: string } | string, note = '') {
+  const person = typeof by === 'string' ? null : by;
+  const name = person ? who({ user: person }) : (by as string);
+  await approve(path, info.lockHash, name);
+  await audit(person ? 'root' : 'core', {
+    action: 'plugin.approve',
+    ...(person && { actor: person }),
+    target: path,
+    details: { ...(person ? {} : { by: name }), lockHash: info.lockHash, packages: info.total, scripts: info.allowed },
+  });
+  log.notice(`Dependencies of ${path} approved by ${name}${note && ` (${note})`}`);
 }
 
 /**
@@ -274,7 +293,7 @@ function some(items: string[], max: number) {
 export function describeDeps(path: string, info: DepsInfo) {
   const notRun = info.scripts.filter((s) => !info.allowed.includes(s));
   return [
-    `**Dependencies of \`${path}\`** · ${info.total} package${info.total === 1 ? '' : 's'} in total`,
+    `**Dependencies of \`${path}\`** · ${plural(info.total, 'package')} in total`,
     info.allowed.length ? `⚠️ Install scripts that **will run**: ${info.allowed.map((s) => `\`${s}\``).join(', ')}` : '',
     info.elsewhere.length
       ? `⚠️ Not from the npm registry: ${some(

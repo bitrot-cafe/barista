@@ -231,11 +231,6 @@ export type SettingsChange = {
   missing: string;
 };
 
-/**
- * How a plugin's declared settings change between two versions (for the update prompt), or null if they
- * don't. `missing` checks the new requirements against the values there are now: the config file, the
- * database (bot-wide), the new default. Setting names only: they're validated when package.json is read.
- */
 /** Whether a setting of `meta` would have a value under its id: its config file, the stored bot-wide value, its default. */
 async function valueCheck(meta: PluginMeta) {
   const defs = meta.config ?? {};
@@ -255,6 +250,11 @@ export async function missingUnder(meta: PluginMeta, prefix = coreSettings.prefi
   return missingText(meta, keys, groups, prefix, false);
 }
 
+/**
+ * How a plugin's declared settings change between two versions (for the update prompt), or null if they
+ * don't. `missing` checks the new requirements against the values there are now: the config file, the
+ * database (bot-wide), the new default. Setting names only: they're validated when package.json is read.
+ */
 export async function settingsChange(
   before: PluginMeta | undefined,
   after: PluginMeta,

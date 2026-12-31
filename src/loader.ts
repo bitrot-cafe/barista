@@ -4,10 +4,9 @@ import { pathToFileURL } from 'node:url';
 import type { Client } from '@fluxerjs/core';
 import { valid } from 'semver';
 import { botApiFor } from './api.js';
-import { audit } from './audit.js';
 import { build } from './build.js';
 import { coreSettings } from './core-settings.js';
-import { approve, autoApproveLocal, depsState, install, type DepsInfo } from './deps.js';
+import { approveDeps, autoApproveLocal, depsState, install, type DepsInfo } from './deps.js';
 import { createLogger, isDebug } from './logger.js';
 import { badOptions } from './options.js';
 import type { Command, Plugin, PluginFactory } from './plugin.js';
@@ -225,13 +224,7 @@ async function prepare(folder: PluginFolder, running: () => Pick<LoadedPlugin, '
       waits: 'restart',
     };
   if (deps.state === 'approve' && folder.source === 'local' && autoApproveLocal()) {
-    await approve(path, deps.info.lockHash, 'BARISTA_AUTO_INSTALL_LOCAL_DEPS');
-    await audit('core', {
-      action: 'plugin.approve',
-      target: path,
-      details: { by: 'BARISTA_AUTO_INSTALL_LOCAL_DEPS', packages: deps.info.total, scripts: deps.info.allowed },
-    });
-    log.notice(`Dependencies of ${path} approved automatically (BARISTA_AUTO_INSTALL_LOCAL_DEPS)`);
+    await approveDeps(path, deps.info, 'BARISTA_AUTO_INSTALL_LOCAL_DEPS');
     deps = { state: 'install', info: deps.info };
   }
   if (deps.state === 'approve') {

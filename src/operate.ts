@@ -25,7 +25,7 @@ import { definitionsOf } from './settings.js';
 import { code } from './text.js';
 
 /*
- * Plugin operations (0.6.3). Root decides what code may run (enable, disable, protect); admins operate it:
+ * Plugin operations. Root decides what code may run (enable, disable, protect); admins operate it:
  * `!admin plugins` lists the enabled plugins, `start` loads one that isn't loaded, `stop` takes it out of the
  * running bot (soft stop, loader.ts) until it's started again. A protected plugin is root's to start, stop
  * and configure.
@@ -113,6 +113,14 @@ const list: Command = {
   },
 };
 
+/** Load a plugin that's marked stopped, with `load`. On a clash it stays stopped: the next restart would refuse both sides of it. */
+export async function loadStopped(path: string, load: () => Promise<LateFailure | null>) {
+  await setStopped(path, null);
+  const failed = await load();
+  if (failed?.refused) await stopAgain(path);
+  return failed;
+}
+
 const start: Command = {
   name: 'start',
   description: "Start an enabled plugin that isn't running (stopped, or not loaded earlier). Not for protected plugins (root only).",
@@ -138,12 +146,9 @@ const start: Command = {
       }
       return ctx.reply(card('plain', `${name} is already running.`));
     }
-    if (stopped) await setStopped(path, null);
-    const failed = await whileTyping(ctx, () => loadLate(found, ctx.client));
+    const load = () => loadLate(found, ctx.client);
+    const failed = await whileTyping(ctx, () => (stopped ? loadStopped(path, load) : load()));
     if (failed?.refused && stopped) {
-      // It can't run next to what's loaded: left unstopped, the next restart would refuse both sides of the
-      // clash. Put it back as it was.
-      await stopAgain(path);
       return ctx.reply(
         card('bad', [`Not started: ${name}`, "It clashes with what's running, so it stays stopped.", sentence(failed.reason)]),
       );

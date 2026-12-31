@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clip, code, fitMessage, oneLine, plain } from '../src/text.js';
+import { clip, code, fitMessage, oneLine, plain, plural } from '../src/text.js';
 
 test('code: one line, no backtick breaking out, cut to a length', () => {
   assert.equal(code('a`b'), '`aˋb`');
@@ -14,6 +14,10 @@ test('clip and oneLine', () => {
   assert.equal(clip('longer text', 6), 'longe…');
   assert.equal(oneLine('a b\tc\u0000d'), 'a b c d');
   assert.equal(oneLine('emoji 👍🏽 and ünïcode stay'), 'emoji 👍🏽 and ünïcode stay');
+});
+
+test('plural', () => {
+  assert.deepEqual([plural(1, 'job'), plural(0, 'job'), plural(2, 'entry', 'entries')], ['1 job', '0 jobs', '2 entries']);
 });
 
 test('fitMessage: the cuttable part is cut first, and marked; the kept part stays whole', () => {

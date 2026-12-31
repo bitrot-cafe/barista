@@ -141,13 +141,11 @@ export function parseMeta(packageJson: string | null): { meta: PluginMeta } | { 
     return /"barista"\s*:/.test(packageJson) ? { problem: "package.json isn't valid JSON" } : null;
   }
   if (!isObject(pkg)) return null;
-  // Written for the bot under its old name: said, or it would just not be there.
-  if (!isObject(pkg.barista))
-    return isObject(pkg.bitbot) ? { problem: 'its package.json has a "bitbot" section, which is now called "barista"' } : null;
+  if (!isObject(pkg.barista)) return null;
   const b = pkg.barista;
   const problems: string[] = [];
   const id = str(b.id);
-  if (!id) problems.push('no "barista.id" (the name of the plugin\'s settings and data; added in bot API 0.4)');
+  if (!id) problems.push('no "barista.id" (the name of the plugin\'s settings and data)');
   else if (!isName(id)) problems.push('"barista.id" must be lower case letters, digits and "-"');
   else if (RESERVED_IDS.has(id)) problems.push(`"barista.id" "${id}" is reserved`);
   const title = str(b.title) ?? id ?? '';
