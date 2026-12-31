@@ -1,3 +1,5 @@
+/** @module Plugin API */
+
 import type {
   Client,
   Guild,
@@ -11,10 +13,9 @@ import type {
   User,
 } from '@fluxerjs/core';
 import type { AuditEntry } from './audit.js';
-import type { resolveLimit } from './instance.js';
-import type { createLogger, Logger } from './logger.js';
-import type { permissionLabel, permissionsIn } from './permissions.js';
-import type { canActOn, hasRole, hasStaffFlag } from './roles.js';
+import type { Limits } from './instance.js';
+import type { Logger } from './logger.js';
+import type { Who } from './roles.js';
 import type { SettingDef, SettingType, SettingValue } from './settings.js';
 import type { Json, Store } from './store.js';
 
@@ -202,31 +203,28 @@ export type MenuEnd = 'done' | 'cancelled' | 'timeout' | 'stopped' | 'unusable';
 export type MenuButton<V> = { emoji: string; label: string; value: V };
 
 /** How `choose` shows its list: `render` (a line per item, in the bot's embed) or `page` (your own look). */
-export type ChooseOptions<T> = ChooseCommon &
-  (
-    | {
-        /** One line for an item (shown after its number), in the bot's list embed. */
-        render: (item: T, index: number) => string;
-        page?: never;
-      }
-    | {
-        /**
-         * Your own look for a page (one embed per item, thumbnails): each shown item comes with the number
-         * reaction that picks it. `page` and `pages` for a footer ("page 2/4").
-         */
-        page: (entries: { item: T; index: number; emoji: string }[], page: number, pages: number) => MenuContent;
-        render?: never;
-      }
-  );
-
-type ChooseCommon = {
+export type ChooseOptions<T> = {
   /** The list's title (with `render`). */
   title?: string;
   /** Items per page, 1–10 (default 5): each is a reaction the bot adds, so fewer is quicker. */
   pageSize?: number;
   /** The page to start on (0-based). */
   start?: number;
-};
+} & (
+  | {
+      /** One line for an item (shown after its number), in the bot's list embed. */
+      render: (item: T, index: number) => string;
+      page?: never;
+    }
+  | {
+      /**
+       * Your own look for a page (one embed per item, thumbnails): each shown item comes with the number
+       * reaction that picks it. `page` and `pages` for a footer ("page 2/4").
+       */
+      page: (entries: { item: T; index: number; emoji: string }[], page: number, pages: number) => MenuContent;
+      render?: never;
+    }
+);
 
 export type MenuAskOptions = {
   /** Check a reply: return a problem to show (the menu asks again), or undefined to accept it. */
@@ -316,7 +314,7 @@ export type Cooldown = number | CooldownLimit | CooldownLimit[];
 
 /**
  * What a plugin's factory returns: its code. Everything about the plugin (id, title, version, settings,
- * roles, default cooldown) is in its package.json, under "barista" (see the README), so the bot can list
+ * roles, default cooldown) is in its package.json, under "barista" (see docs/content/docs/writing-plugins.md), so the bot can list
  * and check plugins without running them.
  */
 export type Plugin = {
@@ -475,7 +473,7 @@ export type PluginContext = {
 
 export type { AuditEntry, Json, SettingDef, SettingType, SettingValue, Store };
 
-export type { Logger };
+export type { Limits, Logger, Who };
 
 /** Core helpers handed to a plugin's factory. One object per plugin: config, store and log are its own. */
 export type BotAPI = {
@@ -543,14 +541,15 @@ export type BotAPI = {
    */
   command: <const Os extends readonly CommandOption[]>(command: TypedCommand<Os>) => Command;
   /** Another logger labelled as a plugin, for a named part of one. Usually `log` is enough. */
-  createLogger: (name: string) => ReturnType<typeof createLogger>;
+  createLogger: (name: string) => Logger;
   /** Whether a user holds a bot role (permissions.yaml). root holds every role. */
-  hasRole: typeof hasRole;
+  hasRole: (user: Who, role: string) => Promise<boolean>;
   /** The bot roles a user holds, sorted (for display). */
-  rolesOf: (user: Parameters<typeof hasRole>[0]) => Promise<string[]>;
+  rolesOf: (user: Who) => Promise<string[]>;
   /** Immunity: false when `target` outranks `actor` (root > admin > everyone). Check it before acting on a user. */
-  canActOn: typeof canActOn;
-  hasStaffFlag: typeof hasStaffFlag;
+  canActOn: (actor: Who, target: Who) => Promise<boolean>;
+  /** Whether a user has the instance's Staff badge. Rejects if that can't be found out. */
+  hasStaffFlag: (user: Who) => Promise<boolean>;
   /**
    * Low level, for what isn't a menu (reaction roles, a poll): call `press(userId, emoji, removed)` for
    * each reaction added to `message` (and taken off, with `removals`). Returns `stop()`; the plugin stopping
@@ -564,9 +563,12 @@ export type BotAPI = {
   /** Whether a reaction's emoji name is `emoji` (the gateway may drop the variation selector, U+FE0F). */
   sameEmoji: (name: string | null | undefined, emoji: string) => boolean;
   /** Fluxer UI name for a permission: "CreateExpressions" -> "Create emoji & stickers". */
-  permissionLabel: typeof permissionLabel;
-  /** A member's effective permissions in a channel. */
-  permissionsIn: typeof permissionsIn;
+  permissionLabel: (name: PermissionString) => string;
+  /**
+   * A member's effective permissions in a channel (roles and overwrites). For a channel that isn't cached: their
+   * server-wide ones, so don't decide access by it there.
+   */
+  permissionsIn: (member: GuildMember, guild: Guild, channelId: string) => GuildMember['permissions'];
   /** The link that adds the bot to a guild, with the permissions every loaded command needs: `bot.inviteUrl(message.client)`. */
   inviteUrl: (client: Client) => string;
   /**
@@ -574,7 +576,7 @@ export type BotAPI = {
    * 'emoji_max_size', 512 * 1024, guild.features)`. An instance publishes only what differs from Fluxer's
    * defaults, so pass Fluxer's default for the key as the fallback. fluxer.js fetches the rules; this applies them.
    */
-  resolveLimit: typeof resolveLimit;
+  resolveLimit: (limits: Limits, key: string, fallback: number, guildFeatures?: readonly string[]) => number;
 };
 
 /**

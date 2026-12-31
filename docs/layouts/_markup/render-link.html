@@ -1,0 +1,14 @@
+{{- /* [text](api:CommandContext) links to that type in the API reference; other pages are checked to exist. */ -}}
+{{- $to := .Destination -}}
+{{- if strings.HasPrefix $to "api:" -}}
+  {{- $to = printf "api/types/%s.html" (strings.TrimPrefix "api:" $to) | relURL -}}
+{{- else if not (or (strings.HasPrefix $to "#") (urls.Parse $to).IsAbs) -}}
+  {{- $u := urls.Parse $to -}}
+  {{- with .Page.GetPage $u.Path -}}
+    {{- $to = printf "%s%s" .RelPermalink (cond (ne $u.Fragment "") (printf "#%s" $u.Fragment) "") -}}
+  {{- else -}}
+    {{- errorf "%s links to %q, which isn't a page" .Page.Path $to -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $to | safeURL }}">{{ .Text }}</a>
+{{- /**/ -}}

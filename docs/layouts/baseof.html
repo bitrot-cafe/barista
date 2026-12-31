@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ if .IsHome }}Barista: {{ .Description }}{{ else }}{{ .Title }} · Barista{{ end }}</title>
+<meta name="description" content="{{ .Description }}">
+<link rel="icon" type="image/svg+xml" href="{{ "favicon.svg" | relURL }}">
+<link rel="stylesheet" href="{{ "css/tokens.css" | relURL }}">
+<link rel="stylesheet" href="{{ "css/site.css" | relURL }}">
+<script src="{{ "engine.js" | relURL }}"></script>
+</head>
+<body{{ if .IsHome }} class="home"{{ end }}>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="{{ site.Home.RelPermalink }}">{{ partial "mark.html" . }}Barista</a>
+    <nav aria-label="Site">
+      <a href="{{ "docs/getting-started/" | relURL }}"{{ if and (not .IsHome) (ne .Path "/docs/writing-plugins") }} aria-current="true"{{ end }}>Docs</a>
+      <a href="{{ "docs/writing-plugins/" | relURL }}"{{ if eq .Path "/docs/writing-plugins" }} aria-current="true"{{ end }}>Write plugins</a>
+      <a href="{{ "api/" | relURL }}">API</a>
+      <a href="{{ site.Params.repo }}">GitHub</a>
+    </nav>
+  </div>
+</header>
+{{ block "main" . }}{{ end }}
+<footer class="foot">
+  <div class="wrap">
+    <p>Barista is free software, licensed under the <a href="{{ site.Params.repo }}/blob/main/LICENSE">GPL-3.0</a>.</p>
+    <p>Made at <a href="https://bitrot.cafe">bitrot.cafe</a></p>
+  </div>
+</footer>
+</body>
+</html>

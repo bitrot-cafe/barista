@@ -1,0 +1,46 @@
+/*
+ * Barista's look: its colors and fonts. The site (site.css) and the API reference (docs/api/api.css) both use this file;
+ * anything else that should match them can too.
+ */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("../fonts/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Light, then dark. TypeDoc switches between its own two sets, so both have names. */
+  --light-bg: #f7f8f4;
+  --light-raised: #ffffff;
+  --light-ink: #18231f;
+  --light-soft: #55645d;
+  --light-line: #d8ded6;
+  --light-link: #17654f;
+  --dark-bg: #101614;
+  --dark-raised: #18211e;
+  --dark-ink: #e6ece7;
+  --dark-soft: #9bAAa2;
+  --dark-line: #2b3833;
+  --dark-link: #7ccfb1;
+
+  --bg: light-dark(var(--light-bg), var(--dark-bg));
+  --raised: light-dark(var(--light-raised), var(--dark-raised));
+  --ink: light-dark(var(--light-ink), var(--dark-ink));
+  --soft: light-dark(var(--light-soft), var(--dark-soft));
+  --line: light-dark(var(--light-line), var(--dark-line));
+  --link: light-dark(var(--light-link), var(--dark-link));
+
+  /* The enamel sign: the same in both. */
+  --enamel: #17483b;
+  --enamel-deep: #113a2f;
+  --milk: #f7f8f4;
+  --crema: #eeb04c;
+
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "DejaVu Sans Mono", monospace;
+  --radius: 6px;
+}

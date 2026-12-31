@@ -1,0 +1,39 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Plugin API",
+  "entryPoints": [
+    "../../src/plugin.ts"
+  ],
+  "tsconfig": "tsconfig.json",
+  "out": "../static/api",
+  "readme": "none",
+  "includeVersion": false,
+  "disableGit": true,
+  "gitRevision": "main",
+  "sourceLinkTemplate": "https://github.com/bitrot-cafe/barista/blob/{gitRevision}/src/{path}#L{line}",
+  "sortEntryPoints": false,
+  "intentionallyNotExported": [
+    "OptionValue",
+    "MaybeMissing"
+  ],
+  "treatWarningsAsErrors": true,
+  "navigationLinks": {
+    "Docs": "site:/docs/getting-started/",
+    "Write plugins": "site:/docs/writing-plugins/",
+    "GitHub": "https://github.com/bitrot-cafe/barista"
+  },
+  "externalSymbolLinkMappings": {
+    "@fluxerjs/core": {
+      "*": "https://fluxer.js.org"
+    }
+  },
+  "markdownItOptions": {
+    "html": true,
+    "linkify": false
+  },
+  "customCss": "api.css",
+  "titleLink": "site:/",
+  "plugin": [
+    "./site-links.js"
+  ]
+}

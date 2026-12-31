@@ -1,7 +1,7 @@
 # Build the production image and publish it to GitHub Container Registry.
 #   Tag v1.2.3  -> ghcr.io/bitrot-cafe/barista:1.2.3, :1.2, :1, :latest (pin one of these in deployments)
 #   Push main   -> ghcr.io/bitrot-cafe/barista:edge, :sha-<short>      (testing only)
-# Plugins aren't in the image; they're mounted at runtime.
+# For amd64 and arm64 (a Raspberry Pi, say). Plugins aren't in the image; they're mounted at runtime.
 # Actions are pinned by commit, with the release in a comment: a tag can be moved to other code.
 name: image
 
@@ -46,8 +46,24 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://barista:barista@localhost:5432/barista
 
+  # The image is built and started on both kinds of machine before one is published.
+  start:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: docker build -f Containerfile --target prod -t barista .
+      # No network and no real token: it gets as far as loading its plugins, and that's enough.
+      - name: start it
+        run: |
+          docker run -d --name bot --network none -e BARISTA_TOKEN=none barista
+          for _ in $(seq 30); do docker logs bot 2>&1 | grep -q 'Loaded plugin Ping' && exit 0; sleep 1; done
+          docker logs bot; exit 1
+
   image:
-    needs: check
+    needs: [check, start]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -55,6 +71,9 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -79,6 +98,7 @@ jobs:
           context: .
           file: Containerfile
           target: prod
+          platforms: linux/amd64,linux/arm64
           build-args: |
             BARISTA_VERSION=${{ steps.meta.outputs.version }}
             BARISTA_COMMIT=${{ github.sha }}

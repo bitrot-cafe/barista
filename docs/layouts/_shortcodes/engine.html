@@ -1,0 +1,3 @@
+{{- /* {{< engine docker >}} … {{< /engine >}}: only shown to people who use that one. Without JavaScript, both show. */ -}}
+<div data-for="{{ .Get 0 }}"><p class="engine-name">With {{ title (.Get 0) }}:</p>
+{{ .Inner | .Page.RenderString (dict "display" "block") }}</div>

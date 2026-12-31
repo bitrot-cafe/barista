@@ -146,6 +146,7 @@ export async function hasStaffFlag(user: Who): Promise<boolean> {
   return (BigInt(flags) & UserFlagsBits.Staff) !== 0n;
 }
 
+/** A user to look up: a fluxer.js `User`, or just `{ id }`. */
 export type Who = Pick<User, 'id'> & { flags?: User['flags'] | null; client?: Pick<Client, 'users'> };
 
 // A user's roles, cached briefly: !help checks every command, and the staff flag can need a fetch.

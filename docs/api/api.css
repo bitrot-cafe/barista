@@ -1,0 +1,25 @@
+/* The API reference in Barista's colors and fonts. The address is from where TypeDoc puts this file: api/assets/. */
+@import url("../../css/tokens.css");
+:root {
+  --light-color-background: var(--light-bg);
+  --light-color-background-secondary: var(--light-raised);
+  --light-color-text: var(--light-ink);
+  --light-color-text-aside: var(--light-soft);
+  --light-color-link: var(--light-link);
+  --light-color-accent: var(--light-line);
+  --light-code-background: var(--light-raised);
+  --dark-color-background: var(--dark-bg);
+  --dark-color-background-secondary: var(--dark-raised);
+  --dark-color-text: var(--dark-ink);
+  --dark-color-text-aside: var(--dark-soft);
+  --dark-color-link: var(--dark-link);
+  --dark-color-accent: var(--dark-line);
+  --dark-code-background: var(--dark-raised);
+}
+body { font-family: var(--text); }
+h1, h2, h3, .tsd-page-toolbar .title { font-family: var(--display); letter-spacing: -0.015em; }
+.tsd-page-toolbar { background: var(--enamel); border-bottom: 0; }
+.tsd-page-toolbar :is(a, button, .title) { color: var(--milk); }
+.tsd-page-toolbar { --color-text: var(--milk); --color-icon-text: var(--milk); }
+#tsd-search-trigger svg :is(path, use) { fill: var(--milk); }
+code, pre, .tsd-signature { font-family: var(--mono); }

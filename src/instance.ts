@@ -7,7 +7,8 @@ import type { APIInstance } from '@fluxerjs/core';
  * fetches and types the rules but doesn't apply them; this does.
  */
 
-type Limits = Pick<APIInstance['limits'], 'rules'>;
+/** The limits an instance publishes: `(await client.fetchInstance()).limits`. */
+export type Limits = Pick<APIInstance['limits'], 'rules'>;
 
 /**
  * Resolve a guild-scoped limit: `fallback`, then the unfiltered rule, then rules whose guildFeatures filter

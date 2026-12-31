@@ -1,0 +1,59 @@
+{{ define "main" }}
+<main id="main">
+  {{ with .Params.hero }}
+  <section class="hero">
+    <div class="wrap">
+      <div class="pitch">
+        <h1>{{ .title }}</h1>
+        <p>{{ .text | $.RenderString }}</p>
+        <p class="actions">
+          <a class="button" href="{{ "docs/getting-started/" | relURL }}">Get started</a>
+          <a class="quiet" href="{{ site.Params.repo }}">View the source</a>
+        </p>
+      </div>
+      <figure class="chat" aria-label="An example chat with the bot">
+        <div class="msg"><b>robin</b><p>!root plugins enable whoami</p></div>
+        <div class="msg bot"><b>Barista</b><div class="card ok"><strong>Enabled <code>whoami</code></strong><p><code>!help whoami</code> shows its commands.</p></div></div>
+        <div class="msg"><b>robin</b><p>!whoami</p></div>
+        <div class="msg bot"><b>Barista</b><div class="card"><strong>Robin</strong>
+          <dl><div><dt>Username</dt><dd>robin</dd></div><div><dt>Bot roles</dt><dd>admin, root</dd></div><div><dt>Server owner</dt><dd>yes</dd></div></dl></div></div>
+      </figure>
+    </div>
+  </section>
+  {{ end }}
+
+  <section class="paths wrap">
+    {{ range .Params.paths }}
+    <article>
+      <h2>{{ .title }}</h2>
+      <p>{{ .text }}</p>
+      <a href="{{ (site.GetPage .link).RelPermalink }}">{{ .label }}</a>
+    </article>
+    {{ end }}
+  </section>
+
+  {{ with .Params.code }}
+  <section class="sample">
+    <div class="wrap">
+      <div>
+        <h2>{{ .title }}</h2>
+        <p>{{ .text | $.RenderString }}</p>
+      </div>
+      {{ transform.Highlight .source "typescript" }}
+    </div>
+  </section>
+  {{ end }}
+
+  <section class="core wrap">
+    {{ with .Params.core }}
+    <div class="prose">
+      <h2>{{ .title }}</h2>
+      {{ .text | $.RenderString (dict "display" "block") }}
+    </div>
+    {{ end }}
+    <dl class="facts">
+      {{ range .Params.facts }}<div><dt>{{ index . 0 }}</dt><dd>{{ index . 1 }}</dd></div>{{ end }}
+    </dl>
+  </section>
+</main>
+{{ end }}

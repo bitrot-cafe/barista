@@ -1,0 +1,20 @@
+{{ define "main" }}
+<div class="wrap docs">
+  <nav class="side" aria-label="Documentation">
+    {{ range (site.GetPage "/docs").Pages }}
+    <a href="{{ .RelPermalink }}"{{ if eq . $ }} aria-current="page"{{ end }}>{{ .Title }}</a>
+    {{ if eq . $ }}{{ .TableOfContents }}{{ end }}
+    {{ end }}
+    <a href="{{ "api/" | relURL }}">API reference</a>
+  </nav>
+  <main id="main" class="prose">
+    <h1>{{ .Title }}</h1>
+    <p class="lead">{{ .Description }}</p>
+    {{ .Content }}
+    <nav class="next" aria-label="Next and previous page">
+      {{ $pages := (site.GetPage "/docs").Pages.ByWeight }}
+      {{ with $pages.Prev . }}<a href="{{ .RelPermalink }}"><span>Next</span>{{ .Title }}</a>{{ end }}
+    </nav>
+  </main>
+</div>
+{{ end }}

@@ -1,0 +1,17 @@
+baseURL: https://barista.bitrot.cafe/
+title: Barista
+locale: en-us
+disableKinds: [taxonomy, term, RSS]
+enableGitInfo: false
+markup:
+  goldmark:
+    renderer:
+      unsafe: false
+  highlight:
+    noClasses: false
+  tableOfContents:
+    startLevel: 2
+    endLevel: 2
+params:
+  repo: https://github.com/bitrot-cafe/barista
+  plugins: https://github.com/bitrot-cafe/barista-plugins

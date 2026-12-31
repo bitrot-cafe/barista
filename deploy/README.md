@@ -20,7 +20,7 @@ sudo chown root:docker secrets/* && sudo chmod 640 secrets/*  # readable by the 
 sudo chown -R 1000:1000 plugins public config            # the bot runs as uid 1000 (node)
 sudo chmod 700 config                                    # plugin secrets live here
 sudo cp <this repo>/permissions.example.yaml permissions.yaml   # who administers the bot; edit it (see below)
-docker compose up -d && docker compose logs -f bot       # look for "Database: postgres", "applied 0001_init, 0002_plugins, 0003_plugin_ops, 0004_plugin_ids"
+docker compose up -d && docker compose logs -f bot       # look for "Database: postgres", "applied 0001_init, …"
 ```
 
 `permissions.yaml` (mounted read-only) lists who holds the bot roles: **root** (plugins, restarts, debug

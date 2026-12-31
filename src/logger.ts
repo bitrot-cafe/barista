@@ -204,16 +204,30 @@ export function postStartupLog() {
   post(channelId, embed);
 }
 
+/** Writes log lines, labelled with where they come from. `fields` are shown after the message. */
+export type Logger = {
+  /** Only written in debug mode. */
+  debug: (message: string, fields?: Record<string, unknown>) => void;
+  info: (message: string, fields?: Record<string, unknown>) => void;
+  /** Like info, but also posted to the log channel: a normal event an operator should see. */
+  notice: (message: string, fields?: Record<string, unknown>) => void;
+  /** Also posted to the log channel. */
+  warn: (message: string, fields?: Record<string, unknown>) => void;
+  /**
+   * Logs the error, posts it to the log channel, and returns a short reference ID to show users, so they can be
+   * matched up.
+   */
+  error: (message: string, error?: unknown, fields?: Record<string, unknown>) => string;
+};
+
 /** A logger labelled with where its lines come from. Plugins get theirs with kind "plugin". */
-export function createLogger(name: string, kind: Source['kind'] = 'module') {
+export function createLogger(name: string, kind: Source['kind'] = 'module'): Logger {
   const source: Source = { kind, name };
   return {
     debug: (message: string, fields?: Fields) => emit({ level: 'debug', source, message, fields }),
     info: (message: string, fields?: Fields) => emit({ level: 'info', source, message, fields }),
-    /** Like info, but also posted to the log channel. */
     notice: (message: string, fields?: Fields) => emit({ level: 'notice', source, message, fields }),
     warn: (message: string, fields?: Fields) => emit({ level: 'warn', source, message, fields }),
-    /** Logs the error and returns a short reference ID to show users, so they can be matched up. */
     error: (message: string, error?: unknown, fields?: Fields): string => {
       const ref = randomBytes(3).toString('hex');
       emit({ level: 'error', source, message, fields, error, ref });
@@ -221,5 +235,3 @@ export function createLogger(name: string, kind: Source['kind'] = 'module') {
     },
   };
 }
-
-export type Logger = ReturnType<typeof createLogger>;

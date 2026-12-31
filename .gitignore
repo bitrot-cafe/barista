@@ -28,3 +28,8 @@ permissions.yaml
 
 # Scratch notes and hand-off files (reviews, plans)
 .tmp/
+
+# The generated documentation site (docs/)
+/docs/public/
+/docs/static/api/
+.hugo_build.lock

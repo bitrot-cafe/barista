@@ -1,0 +1,9 @@
+{{ define "main" }}
+<main id="main" class="wrap prose">
+  <h1>{{ .Title }}</h1>
+  <dl class="facts">
+    {{ range .Pages.ByWeight }}<div><dt><a href="{{ .RelPermalink }}">{{ .Title }}</a></dt><dd>{{ .Description }}</dd></div>{{ end }}
+    <div><dt><a href="{{ "api/" | relURL }}">API reference</a></dt><dd>Every type a plugin can use, generated from the code.</dd></div>
+  </dl>
+</main>
+{{ end }}
