@@ -11,12 +11,8 @@
           <a class="quiet" href="{{ site.Params.repo }}">View the source</a>
         </p>
       </div>
-      <figure class="chat" aria-label="An example chat with the bot">
-        <div class="msg"><b>robin</b><p>!root plugins enable whoami</p></div>
-        <div class="msg bot"><b>Barista</b><div class="card ok"><strong>Enabled <code>whoami</code></strong><p><code>!help whoami</code> shows its commands.</p></div></div>
-        <div class="msg"><b>robin</b><p>!whoami</p></div>
-        <div class="msg bot"><b>Barista</b><div class="card"><strong>Robin</strong>
-          <dl><div><dt>Username</dt><dd>robin</dd></div><div><dt>Bot roles</dt><dd>admin, root</dd></div><div><dt>Server owner</dt><dd>yes</dd></div></dl></div></div>
+      <figure class="chat">
+        <img src="{{ "chat.png" | relURL }}" width="601" height="671" alt="A chat with the bot. “!root plugins enable whoami” is answered with “Enabled and loaded whoami”. Then “!whoami” shows a card with the user’s name, bot roles and permissions.">
       </figure>
     </div>
   </section>

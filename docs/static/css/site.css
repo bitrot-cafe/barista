@@ -38,16 +38,8 @@ code, pre { font-family: var(--mono); font-size: 0.875em; }
 .button { background: var(--crema); color: #221803; font-weight: 650; text-decoration: none; padding: 0.7rem 1.4rem; border-radius: var(--radius); }
 .button:hover { background: #f6c46f; }
 
-.chat { margin: 0; background: var(--enamel-deep); border-radius: 10px; padding: 1.5rem; display: grid; gap: 1rem; font-size: 0.9375rem; line-height: 1.5; }
-.chat b { font-weight: 650; }
-.chat .bot b { color: var(--crema); }
-.chat p { font-size: inherit; }
-.chat code { background: rgb(255 255 255 / 0.12); padding: 0.1em 0.35em; border-radius: 3px; }
-.card { margin-top: 0.35rem; padding: 0.7rem 1rem; border-radius: var(--radius); background: rgb(255 255 255 / 0.07); }
-.card.ok { background: rgb(255 255 255 / 0.07) linear-gradient(#6fcf97, #6fcf97) left / 4px 100% no-repeat; }
-.card dl { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; margin: 0.4rem 0 0; }
-.card dt { opacity: 0.75; font-size: 0.875em; }
-.card dd { margin: 0; }
+.chat { margin: 0; }
+.chat img { display: block; width: 100%; max-width: 601px; height: auto; margin-inline: auto; border-radius: 10px; }
 
 /* Front page, below the sign */
 .home h2 { font-size: 1.75rem; margin: 0 0 0.6rem; }
