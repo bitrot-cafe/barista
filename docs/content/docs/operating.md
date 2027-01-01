@@ -178,7 +178,7 @@ Keep a copy of `compose.yaml`, `permissions.yaml` and your secret files too, and
 1. Read the [release notes](https://github.com/bitrot-cafe/barista/releases). Minor releases keep your plugins working. Before a new major
    version, check that they support it.
 2. Make a backup. The database is upgraded at startup, and there's no way back except the backup.
-3. Set the version in `compose.yaml`, such as `barista:1.0.0-rc1`. Pinning one means you decide when to upgrade. Then run the
+3. Set the version in `compose.yaml`, such as `barista:1.0.0-rc2`. Pinning one means you decide when to upgrade. Then run the
    commands below.
 4. Check `!root plugins list`. A plugin that doesn't fit the new version isn't loaded, and the list says so.
 

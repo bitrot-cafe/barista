@@ -159,8 +159,8 @@ copies in one transaction, and checks row counts.
 
 ## Updating
 
-- **Core:** tag a release in this repo (`git tag -a v1.0.0-rc1 -m … && git push origin v1.0.0-rc1`). CI publishes
-  `ghcr.io/bitrot-cafe/barista:1.0.0-rc1`. Bump the tag in `compose.yaml`, then `docker compose pull && docker compose up -d`.
+- **Core:** tag a release in this repo (`git tag -a v1.0.0-rc2 -m … && git push origin v1.0.0-rc2`). CI publishes
+  `ghcr.io/bitrot-cafe/barista:1.0.0-rc2`. Bump the tag in `compose.yaml`, then `docker compose pull && docker compose up -d`.
   Database migrations run automatically at startup (on SQLite and Postgres alike).
   With Podman's `podman-compose` and a floating tag (`:0`), recreate explicitly: `pull && down && up -d`.
 - **Settings:** `!admin config` (persisted in the database; no restart, except where marked).

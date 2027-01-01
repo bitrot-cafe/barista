@@ -59,7 +59,7 @@ core:
     you've seen what changed. [How that works](docs/security).
 facts:
   - [Runs on, "Docker or Podman, on 64-bit PCs and ARM boards such as a Raspberry Pi"]
-  - [Needs, "About 70 MB of memory for a small bot, and 250 MB of disk"]
+  - [Needs, "About 70 MB of memory for a small bot, and 400 MB of disk"]
   - [Stores data in, "SQLite, or Postgres when you outgrow it"]
   - [Network, "Outgoing connections only, so there are no ports to open"]
   - [Managed from, "Chat, and a few files on the host"]

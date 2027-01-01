@@ -1,7 +1,8 @@
-FROM docker.io/library/node:22-alpine AS base
+# Debian, not Alpine: native packages that plugins depend on often have no build for Alpine's C library (musl).
+FROM docker.io/library/node:22-trixie-slim AS base
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-# git: the bot clones and updates plugin repos itself (dev too: plugins/repos is bot-managed everywhere).
-RUN corepack enable && apk add --no-cache git
+# git (with the certificates https needs): the bot clones and updates plugin repos itself (dev too: plugins/repos is bot-managed everywhere).
+RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 # Dev: source is bind-mounted by compose.yaml, so nothing is copied here.
@@ -15,9 +16,9 @@ FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
-FROM docker.io/library/node:22-alpine AS prod
+FROM docker.io/library/node:22-trixie-slim AS prod
 # git: the bot clones and updates plugin repos itself (!root plugins add/update). npm ships with node.
-RUN apk add --no-cache git
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production
 # Set by CI (image.yml); shown in logs, and in the status while debug mode is on.
 ARG BARISTA_VERSION=unknown
